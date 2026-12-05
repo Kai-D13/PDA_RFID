@@ -106,7 +106,7 @@
             android:layout_height="40dp"
             android:layout_weight="1"
             android:background="@drawable/bg_input"
-            android:hint="Quét QR hoặc nhập mã"
+            android:hint="Quét mã QR"
             android:imeOptions="actionGo|flagNoExtractUi"
             android:inputType="textNoSuggestions|textVisiblePassword"
             android:paddingLeft="10dp"
@@ -116,6 +116,16 @@
             android:textColorHint="@color/ink_faint"
             android:textSize="14sp" />
 
+        <!-- Product-id search (v1.3): switches the field to the number pad for one lookup. -->
+        <TextView
+            android:id="@+id/btn_find"
+            style="@style/TopButton"
+            android:layout_height="40dp"
+            android:contentDescription="Tìm theo product ID"
+            android:minWidth="60dp"
+            android:text="TÌM ID"
+            android:textSize="13sp" />
+
         <TextView
             android:id="@+id/btn_keyboard"
             style="@style/TopButton"
@@ -123,6 +133,17 @@
             android:contentDescription="Bật bàn phím để gõ mã"
             android:minWidth="52dp"
             android:text="ABC"
+            android:textSize="13sp" />
+
+        <!-- RFID tag configuration screen (v1.4): darker, it leaves the scan screen. -->
+        <TextView
+            android:id="@+id/btn_tag_config"
+            style="@style/TopButton"
+            android:layout_height="40dp"
+            android:background="@drawable/bg_store"
+            android:contentDescription="Quản lý tem RFID"
+            android:minWidth="48dp"
+            android:text="TEM"
             android:textSize="13sp" />
     </LinearLayout>
 

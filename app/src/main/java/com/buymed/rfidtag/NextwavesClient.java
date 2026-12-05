@@ -31,9 +31,40 @@ import java.util.concurrent.Future;
  */
 public final class NextwavesClient {
     public static final String BASE_URL = "https://api-circa.nextwaves.app/api/v1/public";
-    /** NW warehouses known so far; a Circa store is matched to one by name (see warehouseFor). */
     static final String WH_LUMINA = "3f7bd541-7370-4ce0-9048-231cf061e91a";
     static final String WH_FLORITA = "eb5e2b4f-6f92-413b-90ef-6be1730b94c0";
+    /**
+     * Circa POS code, store name, NW warehouse id: the two lists the user gave on 24/11/2026 (21 +
+     * 4 stores), checked against GET /warehouses the same day. A store missing here is looked up by name at run
+     * time (see warehouses / matchByName), so a new store does not need a new build.
+     */
+    static final String[][] WAREHOUSES = {
+            {"POS0009", "CIRCA CENTRAL", "4c497495-cdb6-4a20-84ee-7e0c782c89e8"},
+            {"POS0011", "CIRCA URBAN", "97563c80-bc03-4991-adb9-9663c7040ac0"},
+            {"POS0012", "CIRCA LUMINA", WH_LUMINA},
+            {"POS0013", "CIRCA MIZUKI", "8617cafb-d313-4fee-ae83-2f346b7ba913"},
+            {"POS0014", "CIRCA SUNRISE", "6db33055-069d-4253-ade5-39fc73e0555d"},
+            {"POS0015", "CIRCA ELANA", "ccf5fad3-1193-4986-be65-049c428f514c"},
+            {"POS0016", "CIRCA THỐNG NHẤT", "3c945a78-bccb-489f-83b0-bb029762c913"},
+            {"POS0017", "CIRCA MORA", "ec4ace20-ba6a-478d-bf33-214fa8a1543b"},
+            {"POS0018", "CIRCA SIGNATURE", "57394639-c2df-4a35-bb68-ba1aa4ca2809"},
+            {"POS0019", "CIRCA MIRA", "768078f6-cd51-476b-93cb-16f4ec10044e"},
+            {"POS0058", "CIRCA BEVERLY", "2ab5a265-00ca-42f0-95e9-85e16bf9ecfa"},
+            {"POS0059", "CIRCA TAM VIET", "7b9fde8f-a55a-4c48-ac58-0e3b4cdbd2b7"},
+            {"POS0060", "CIRCA TAM AN", "d8bb1a4d-f9f4-4e3e-91fd-c2e7695eed76"},
+            {"POS0062", "CIRCA ASTORIA", "bb291e05-46ce-4500-b3ac-2990d713a9c6"},
+            {"POS0063", "CIRCA MEDLY", "1a885841-79fc-4bc6-85a3-831e15bbb60d"},
+            {"POS0065", "CIRCA SYMPHONY", "e1292fda-e430-4b27-ac08-b8f937755127"},
+            {"POS0066", "CIRCA PHARMA ONE", "e85eca0b-7321-4b22-a6a1-ac11ab61b081"},
+            {"POS0067", "CIRCA CELADON", "94d91f53-fdad-4265-91a0-5a160ed65bee"},
+            {"POS0068", "CIRCA FLORITA", WH_FLORITA},
+            {"POS0069", "CIRCA RAINBOW", "e2c792c1-a4ce-4505-9f4b-5cef40c5a440"},
+            {"POS0070", "CIRCA CITYLAND", "33635b2a-a209-45c6-a57c-66abc3ca8fa8"},
+            {"POS0073", "CIRCA ECO GREEN", "a4405766-c80c-4857-aa40-49a3694b82ff"},
+            {"POS0077", "CIRCA NAM VIET", "dee2bb5c-74ad-4378-a848-d8d6226f458b"},
+            {"POS0079", "CIRCA EHOME", "94d37170-ad6e-4dbf-ac7e-a9381dbf73f2"},
+            {"POS0080", "CIRCA AKARI", "a35b730a-7c92-4bad-833d-61e70f4d858f"},
+    };
     /** Step 4 costs one call per EPC ever seen in the ledger; above this it is skipped on a PDA. */
     static final int MAX_VERIFY = 200;
     /** 1000 ledger rows per page; a cap so a server that never ends paging cannot loop forever. */
@@ -83,6 +114,41 @@ public final class NextwavesClient {
 
         /** Every EPC the ledger mentions (candidates for step 4). */
         List<String> epcs() { return new ArrayList<String>(balance.keySet()); }
+
+        /** The tags in stock (balance above 0) with what is left on each, sorted by EPC. */
+        List<Epc> inStock() {
+            List<Epc> out = new ArrayList<Epc>();
+            for (java.util.Map.Entry<String, Double> e : balance.entrySet()) {
+                double r = round3(e.getValue());
+                if (r > 0) out.add(new Epc(e.getKey(), r));
+            }
+            sortEpcs(out);
+            return out;
+        }
+    }
+
+    /** One RFID tag in stock: its EPC and the base units still on it. */
+    public static final class Epc {
+        public final String epc;
+        public final double quantity;
+
+        Epc(String epc, double quantity) {
+            this.epc = epc;
+            this.quantity = quantity;
+        }
+    }
+
+    static void sortEpcs(List<Epc> list) {
+        java.util.Collections.sort(list, new java.util.Comparator<Epc>() {
+            @Override public int compare(Epc a, Epc b) { return a.epc.compareTo(b.epc); }
+        });
+    }
+
+    /** A warehouse as listed by GET /warehouses. */
+    public static final class Warehouse {
+        public String id;
+        public String name;
+        public String code;
     }
 
     /** Tag count of one product in one NW warehouse. */
@@ -90,6 +156,10 @@ public final class NextwavesClient {
         /** false: the product does not exist on NW (HTTP 404 in step 1); counts are 0. */
         public boolean found;
         public String warehouseId = "";
+        /** Display name of the warehouse when the caller knows it (Resolver), else null. */
+        public String warehouseName;
+        /** The tags counted in epcCount, sorted by EPC. */
+        public List<Epc> epcs = new ArrayList<Epc>();
         public String baseUnit;
         public int epcCount;
         public double epcQuantity;
@@ -105,21 +175,53 @@ public final class NextwavesClient {
 
     // ------------------------------------------------------------------ warehouses
 
-    /** NW warehouse for a Circa store, matched by name ("CIRCA LUMINA" -> Lumina); "" if unknown. */
-    static String warehouseFor(String circaStoreName) {
-        String n = fold(circaStoreName);
-        if (n.contains("lumina")) return WH_LUMINA;
-        if (n.contains("florita")) return WH_FLORITA;
+    /** NW warehouse of the Circa store with this POS code ("POS0059"), from the built-in list; "" if unknown. */
+    static String warehouseByCode(String posCode) {
+        String c = posCode == null ? "" : posCode.trim();
+        if (c.isEmpty()) return "";
+        for (String[] w : WAREHOUSES) if (w[0].equalsIgnoreCase(c)) return w[2];
         return "";
     }
 
-    /** "Lumina", "Florita", or the first block of an unknown UUID. */
+    /** NW warehouse of the Circa store with exactly this name (case and accents ignored); "" if unknown. */
+    static String warehouseByName(String circaStoreName) {
+        String n = nameKey(circaStoreName);
+        if (n.isEmpty()) return "";
+        for (String[] w : WAREHOUSES) if (nameKey(w[1]).equals(n)) return w[2];
+        return "";
+    }
+
+    /** Built-in NW warehouse for a Circa store: by POS code, else by name; "" if unknown. */
+    static String warehouseFor(String posCode, String circaStoreName) {
+        String id = warehouseByCode(posCode);
+        return !id.isEmpty() ? id : warehouseByName(circaStoreName);
+    }
+
+    /** The warehouse of {@code list} named like the Circa store, or null. */
+    static Warehouse matchByName(List<Warehouse> list, String circaStoreName) {
+        String n = nameKey(circaStoreName);
+        if (n.isEmpty() || list == null) return null;
+        for (Warehouse w : list) if (nameKey(w.name).equals(n)) return w;
+        return null;
+    }
+
+    /** "TAM VIET" for a built-in warehouse, else the first block of the UUID. */
     static String warehouseLabel(String id) {
-        if (WH_LUMINA.equalsIgnoreCase(id)) return "Lumina";
-        if (WH_FLORITA.equalsIgnoreCase(id)) return "Florita";
         if (id == null || id.isEmpty()) return "";
+        for (String[] w : WAREHOUSES) if (w[2].equalsIgnoreCase(id)) return shortName(w[1]);
         int dash = id.indexOf('-');
         return dash > 0 ? id.substring(0, dash) + "…" : id;
+    }
+
+    /** "CIRCA TAM VIET" -> "TAM VIET". */
+    static String shortName(String name) {
+        String n = name == null ? "" : name.trim();
+        return n.length() > 6 && n.regionMatches(true, 0, "CIRCA ", 0, 6) ? n.substring(6).trim() : n;
+    }
+
+    /** Lower case, no accents, runs of anything but letters and digits as one space. */
+    static String nameKey(String s) {
+        return fold(s).replaceAll("[^a-z0-9]+", " ").trim();
     }
 
     static boolean isUuid(String s) {
@@ -151,6 +253,22 @@ public final class NextwavesClient {
             r.value = parseProduct(text);
             r.ok = r.value.id != null;
             if (!r.ok) bad(r, new IllegalStateException("thiếu id sản phẩm"));
+        } catch (Exception e) {
+            bad(r, e);
+        }
+        return r;
+    }
+
+    /** Every open NW warehouse the key can see (one call). */
+    public static CircaClient.Reply<List<Warehouse>> warehouses(String header) {
+        CircaClient.Reply<List<Warehouse>> r = new CircaClient.Reply<List<Warehouse>>();
+        String text = get(header, "/warehouses", r);
+        if (text == null) return r;
+        try {
+            r.value = parseWarehouses(text);
+            r.ok = true;
+            r.errorCode = null;
+            r.message = null;
         } catch (Exception e) {
             bad(r, e);
         }
@@ -201,14 +319,18 @@ public final class NextwavesClient {
             s.rfidStock = sum.rfidStock;
             s.systemStock = sum.systemStock;
             s.untaggedStock = sum.untaggedStock;
+            s.epcs = led.inStock();
             s.epcCount = led.inStockCount();
             s.epcQuantity = led.inStockQuantity();
             s.consistent = Math.abs(s.epcQuantity - s.rfidStock) <= EPS;
             if (!s.consistent && led.balance.size() <= MAX_VERIFY) {
-                double[] v = verify(header, led.epcs(), wh);
+                List<Epc> v = verify(header, led.epcs(), wh);
                 if (v != null) {
-                    s.epcCount = (int) v[0];
-                    s.epcQuantity = round3(v[1]);
+                    double q = 0;
+                    for (Epc e : v) q += e.quantity;
+                    s.epcs = v;
+                    s.epcCount = v.size();
+                    s.epcQuantity = round3(q);
                     s.verified = true;
                     s.consistent = Math.abs(s.epcQuantity - s.rfidStock) <= EPS;
                 }
@@ -232,11 +354,11 @@ public final class NextwavesClient {
     }
 
     /**
-     * Step 4: {active tag count, base quantity on them}, asking NW about each EPC, 4 at a time.
-     * null when any call fails, so the caller keeps the ledger count instead of a partial one.
+     * Step 4: the active tags and the base quantity on each, asking NW about each EPC, 4 at a
+     * time. null when any call fails, so the caller keeps the ledger count instead of a partial one.
      */
-    private static double[] verify(final String header, List<String> epcs, final String wh) {
-        if (epcs.isEmpty()) return new double[] {0, 0};
+    private static List<Epc> verify(final String header, final List<String> epcs, final String wh) {
+        if (epcs.isEmpty()) return new ArrayList<Epc>();
         ExecutorService pool = Executors.newFixedThreadPool(Math.min(4, epcs.size()));
         try {
             List<Future<double[]>> parts = new ArrayList<Future<double[]>>();
@@ -254,20 +376,118 @@ public final class NextwavesClient {
                     }
                 }));
             }
-            double count = 0, qty = 0;
-            for (Future<double[]> f : parts) {
-                double[] v = f.get();
+            List<Epc> active = new ArrayList<Epc>();
+            for (int i = 0; i < parts.size(); i++) {
+                double[] v = parts.get(i).get();
                 if (v == null) return null;
-                count += v[0];
-                qty += v[1];
+                if (v[0] > 0) active.add(new Epc(epcs.get(i), round3(v[1])));
             }
-            return new double[] {count, qty};
+            sortEpcs(active);
+            return active;
         } catch (Exception e) {
             if (e instanceof InterruptedException) Thread.currentThread().interrupt();
             return null;
         } finally {
             pool.shutdownNow();
         }
+    }
+
+    // ------------------------------------------------------------------ parent QR of a label
+
+    /**
+     * The print run a scanned code belongs to: the QR every label of the run was made from (the
+     * "parent QR", which is what ties a unit UID to its EPC) and what the scanned code is in it.
+     */
+    public static final class LabelRun {
+        /** False: NW has no print run for the code. */
+        public boolean found;
+        public String parentQr;
+        /** Unit UID and EPC of the scanned label; null when the code is the parent of several labels. */
+        public String unitUid;
+        public String epc;
+        public String tagStatus;
+        /** Labels of the run, and how many of them already carry an EPC. */
+        public int total;
+        public int mapped;
+        public long fetchedAt;
+    }
+
+    static String labelRunPath(String code) {
+        return "/printing/labels/generations/" + CircaClient.enc(code);
+    }
+
+    /**
+     * Parent QR of a scanned label: its code, its URL, or the EPC it was bound to. One call. A
+     * code NW has no run for (HTTP 404) is an ok reply with {@code found} false.
+     */
+    public static CircaClient.Reply<LabelRun> labelRun(String header, String code) {
+        CircaClient.Reply<LabelRun> r = new CircaClient.Reply<LabelRun>();
+        String text = get(header, labelRunPath(code), r);
+        if (text == null) {
+            if (r.http == 404) {
+                r.ok = true;
+                r.errorCode = null;
+                r.message = null;
+                r.value = new LabelRun();
+                r.value.fetchedAt = System.currentTimeMillis();
+            }
+            return r;
+        }
+        try {
+            r.value = parseLabelRun(text, code);
+            r.value.fetchedAt = System.currentTimeMillis();
+            r.ok = true;
+        } catch (Exception e) {
+            bad(r, e);
+        }
+        return r;
+    }
+
+    static LabelRun parseLabelRun(String text, String code) throws Exception {
+        JSONObject o = body(text);
+        LabelRun run = new LabelRun();
+        run.parentQr = str(o, "parentQr");
+        run.found = run.parentQr != null;
+        JSONArray children = o.optJSONArray("children");
+        int n = children == null ? 0 : children.length();
+        JSONObject mine = null;
+        for (int i = 0; i < n; i++) {
+            JSONObject c = children.optJSONObject(i);
+            if (c == null) continue;
+            run.total++;
+            if (c.optBoolean("mapped", false) && str(c, "epc") != null) run.mapped++;
+            if (mine == null && (sameCode(code, str(c, "unitUid")) || sameCode(code, str(c, "epc")))) mine = c;
+        }
+        JSONObject summary = o.optJSONObject("summary");
+        if (summary != null) {
+            run.total = Math.max(run.total, summary.optInt("total", 0));
+            run.mapped = Math.max(run.mapped, summary.optInt("mapped", 0));
+        }
+        // Scanning the parent of a single label names that label too.
+        if (mine == null && n == 1 && sameCode(code, run.parentQr)) mine = children.optJSONObject(0);
+        if (mine != null) {
+            run.unitUid = str(mine, "unitUid");
+            run.epc = str(mine, "epc");
+            run.tagStatus = str(mine, "tagStatus");
+        }
+        return run;
+    }
+
+    /** Same label code; a scan may carry the URL, NW answers the bare code. */
+    static boolean sameCode(String scanned, String code) {
+        if (scanned == null || code == null) return false;
+        String s = scanned.trim();
+        int cut = s.indexOf('?');
+        if (cut >= 0) s = s.substring(0, cut);
+        int slash = s.lastIndexOf('/');
+        if (slash >= 0) s = s.substring(slash + 1);
+        return s.equalsIgnoreCase(code.trim());
+    }
+
+    /** "12 tem · 12 đã gắn EPC" of the run, or null for a run of one label. */
+    public static String runLine(LabelRun run) {
+        if (run == null || !run.found || run.total <= 1) return null;
+        return run.total + " tem · " + run.mapped + " đã gắn EPC";
     }
 
     // ------------------------------------------------------------------ transport
@@ -376,6 +596,29 @@ public final class NextwavesClient {
         p.title = str(o, "title");
         p.baseUnit = str(o, "baseUnitOfMeasure");
         return p;
+    }
+
+    /** GET /warehouses: a bare array (or {data:[…]}); transit and closed locations are left out. */
+    static List<Warehouse> parseWarehouses(String text) throws Exception {
+        String t = text.trim();
+        JSONArray rows = t.startsWith("[") ? new JSONArray(t) : new JSONObject(t).optJSONArray("data");
+        List<Warehouse> out = new ArrayList<Warehouse>();
+        if (rows == null) return out;
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject o = rows.optJSONObject(i);
+            if (o == null) continue;
+            String id = str(o, "id");
+            String name = str(o, "name");
+            if (!isUuid(id) || name == null || str(o, "closedAt") != null) continue;
+            String type = str(o, "locationType");
+            if (type != null && !"warehouse".equalsIgnoreCase(type)) continue;
+            Warehouse w = new Warehouse();
+            w.id = id.toLowerCase(Locale.ROOT);
+            w.name = name;
+            w.code = str(o, "code");
+            out.add(w);
+        }
+        return out;
     }
 
     static Summary parseSummary(String text) throws Exception {

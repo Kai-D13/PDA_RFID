@@ -17,7 +17,13 @@ public final class LookupResult {
     public long productId = -1;
     public String productName;
     public String rfidUnit;
+    /** Where tagType / rfidUnit come from: "Circa · Client 1", "Circa · Global" or "dữ liệu local". */
+    public String tagSource;
+    /** What the local table says when Circa says something else, e.g. "Tem gập · hộp"; else null. */
+    public String localTag;
     public String input;
+    /** Looked up by product id (typed, or carried in the scanned text): no lot of its own, so every lot is listed. */
+    public boolean byProductId;
     public String code;
     public String source;
     public String warning;
@@ -45,6 +51,26 @@ public final class LookupResult {
     /** nwError is "not configured" (no key / no NW warehouse), not a failure. */
     public boolean nwSetup;
     public boolean nwLoading;
+
+    /**
+     * The QR this label was printed from; it is what ties the unit UID to its EPC. Set at once for
+     * a thuocsi.vn label (its own parent), otherwise looked up on Nextwaves after the result shows.
+     */
+    public String parentQr;
+    /** The scanned label is its own parent by rule (thuocsi.vn link): nothing to look up. */
+    public boolean parentSelf;
+    /** Print run of the label on Nextwaves (parent QR, UID, EPC); null until looked up. */
+    public NextwavesClient.LabelRun run;
+    public String parentError;
+    public boolean parentLoading;
+
+    /** The parent QR, "đang tra…", why it is not known, or null when there is nothing to say. */
+    public String parentSummary() {
+        if (parentQr != null) return parentQr;
+        if (parentLoading) return "đang tra…";
+        if (run != null && !run.found) return "chưa có trên Nextwaves";
+        return parentError;
+    }
 
     public static int statusForTag(String tagType) {
         if (tagType == null) return UNCONFIGURED;

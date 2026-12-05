@@ -55,6 +55,32 @@
                 android:text="Xóa cache QR" />
         </LinearLayout>
 
+        <CheckBox
+            android:id="@+id/s_sync_auto"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:text="Tự đồng bộ loại tem từ Circa (Global) mỗi 24 giờ" />
+
+        <TextView
+            android:id="@+id/s_sync_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="2dp"
+            android:textColor="@color/ink"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/s_sync_now"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Đồng bộ từ Circa ngay" />
+
+        <TextView
+            style="@style/Help"
+            android:text="Đọc loại tem và đơn vị dán tem Global của mọi sản phẩm trên Circa (trang Quản lý tem RFID) rồi thay cho dữ liệu local, không cần nhập file. Chạy nền khoảng 1–5 phút, vẫn quét bình thường; lỗi giữa chừng thì dữ liệu giữ nguyên. Cần khóa API Circa có quyền xem cấu hình tem." />
+
         <TextView
             style="@style/Label"
             android:layout_marginTop="22dp"
@@ -87,7 +113,7 @@
 
         <TextView
             style="@style/Help"
-            android:text="Khóa chỉ được gửi tới api.v2.circa.vn. Dùng để tra mã QR ra sản phẩm, xem tồn kho của kho đã chọn và ảnh sản phẩm. Loại tem vẫn lấy từ dữ liệu local." />
+            android:text="Khóa chỉ được gửi tới api.v2.circa.vn. Dùng để tra mã QR ra sản phẩm, xem tồn kho của kho đã chọn, ảnh sản phẩm, và đọc / sửa cấu hình tem RFID (loại tem, đơn vị dán tem). Mất mạng hoặc Circa lỗi thì loại tem lấy từ dữ liệu local." />
 
         <TextView
             style="@style/Label"
@@ -104,7 +130,7 @@
             android:inputType="textPassword"
             android:singleLine="true" />
 
-        <TextView style="@style/Label" android:text="Kho Nextwaves (UUID, để trống = tự khớp theo tên kho)" />
+        <TextView style="@style/Label" android:text="Kho Nextwaves (UUID) — chỉ dùng khi kho không tự khớp" />
         <EditText
             android:id="@+id/s_nw_warehouse"
             android:layout_width="match_parent"
@@ -120,7 +146,7 @@
 
         <TextView
             style="@style/Help"
-            android:text="Khóa chỉ được gửi tới api-circa.nextwaves.app. Dùng để đếm số thẻ EPC còn tồn của sản phẩm trong kho Nextwaves tương ứng với kho Circa đã chọn (kho có chữ LUMINA → Lumina, FLORITA → Florita)." />
+            android:text="Khóa chỉ được gửi tới api-circa.nextwaves.app. Dùng để đếm số thẻ EPC còn tồn của sản phẩm trong kho Nextwaves tương ứng với kho Circa đã chọn. Kho Nextwaves tự khớp theo mã POS hoặc tên kho; ô UUID chỉ dùng cho kho không tự khớp được." />
 
         <CheckBox
             android:id="@+id/s_online"

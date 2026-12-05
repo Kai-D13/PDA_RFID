@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.Editable;
+import android.text.InputType;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.TextWatcher;
@@ -26,6 +27,7 @@ import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.AdapterView;
 import android.widget.EditText;
+import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
 
@@ -60,9 +62,18 @@ public class MainActivity extends Activity {
 
     private RfidApp app;
     private EditText input;
-    private TextView dataInfo, modeBadge, storeBar, resultTag, resultSub, productName, idQr, lotLine, skuLine,
+    private TextView dataInfo, modeBadge, storeBar, resultTag, resultSub, productName, idQr, parentLine, lotLine, skuLine,
             stockMeta, nwMeta, warnText, moreHint, counters;
-    private View resultCard, productPanel, stockBox;
+    private View resultCard, productPanel, stockBox, historyBtn;
+    /** "Theo lô": every lot of a product looked up by id (a scanned QR names its own lot). */
+    private LinearLayout lotBox;
+    private TextView findBtn;
+    /** The field is on the number pad for one product-id lookup (TÌM ID). */
+    private boolean findMode;
+    private CharSequence scanHint;
+    private StockHistoryDialog historyDialog;
+    /** Stock history: one big answer, kept off {@link #net} so it never delays the stock of a scan. */
+    private ExecutorService histNet;
     /** History; its header holds the tag card and product panel so everything below the input scrolls. */
     private ListView list;
     private HistoryAdapter adapter;
@@ -74,6 +85,8 @@ public class MainActivity extends Activity {
     private ExecutorService net;
     /** Nextwaves tag count: several calls, so kept off {@link #net} to never delay the POS stock. */
     private ExecutorService nwNet;
+    /** Parent QR of the scanned label: one quick Nextwaves call that must not wait behind the tag count. */
+    private ExecutorService parentNet;
     private Handler ui;
     /** Result shown on the card/panel; null while a new scan is being looked up. Read by {@link #net}. */
     private volatile LookupResult current;
@@ -82,6 +95,8 @@ public class MainActivity extends Activity {
     private volatile LookupResult popupFor;
     private boolean destroyed;
     private boolean storePrompted;
+    /** Resolver.tagEdits() when this screen was last in front; a save on the tag screen changes it. */
+    private int seenTagEdits;
     private String shownStoreId;
     private Feedback feedback;
     private String lastText;
@@ -89,6 +104,19 @@ public class MainActivity extends Activity {
     private boolean keyboardShown;
     private BroadcastReceiver scanReceiver;
     private BroadcastReceiver netReceiver;
+    /** How often this screen asks whether the daily sync of the tag table is due. */
+    static final long SYNC_CHECK_MS = 10 * 60 * 1000;
+    private final Runnable syncListener = new Runnable() {
+        @Override public void run() { if (!destroyed) refreshHeader(); }
+    };
+    private final Runnable syncTick = new Runnable() {
+        @Override public void run() {
+            if (destroyed) return;
+            app.sync().startIfDue();
+            ui.removeCallbacks(this);
+            ui.postDelayed(this, SYNC_CHECK_MS);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle state) {
@@ -99,6 +127,8 @@ public class MainActivity extends Activity {
         exec = Executors.newSingleThreadExecutor();
         net = Executors.newSingleThreadExecutor();
         nwNet = Executors.newSingleThreadExecutor();
+        parentNet = Executors.newSingleThreadExecutor();
+        histNet = Executors.newSingleThreadExecutor();
         feedback = new Feedback(this);
 
         input = (EditText) findViewById(R.id.input);
@@ -114,8 +144,19 @@ public class MainActivity extends Activity {
         resultSub = (TextView) header.findViewById(R.id.result_sub);
         productPanel = header.findViewById(R.id.product_panel);
         stockBox = header.findViewById(R.id.stock_box);
+        lotBox = (LinearLayout) header.findViewById(R.id.lot_box);
+        historyBtn = header.findViewById(R.id.btn_history);
+        historyBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { if (current != null) openHistory(current); }
+        });
+        findBtn = (TextView) findViewById(R.id.btn_find);
+        scanHint = input.getHint();
+        findBtn.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { setFindMode(!findMode); }
+        });
         productName = (TextView) header.findViewById(R.id.product_name);
         idQr = (TextView) header.findViewById(R.id.id_qr);
+        parentLine = (TextView) header.findViewById(R.id.parent_line);
         lotLine = (TextView) header.findViewById(R.id.lot_line);
         skuLine = (TextView) header.findViewById(R.id.sku_line);
         stockMeta = (TextView) header.findViewById(R.id.stock_meta);
@@ -180,6 +221,9 @@ public class MainActivity extends Activity {
         // TRA and CAM were removed in v1.2 (operator request): scanners send Enter, and the
         // keyboard opened by ABC has a Go key. CameraScanActivity is kept but not reachable.
         click(R.id.btn_keyboard, new Runnable() { @Override public void run() { toggleKeyboard(); } });
+        click(R.id.btn_tag_config, new Runnable() {
+            @Override public void run() { openTagConfig(-1); }
+        });
         click(R.id.btn_settings, new Runnable() {
             @Override public void run() { startActivity(new Intent(MainActivity.this, SettingsActivity.class)); }
         });
@@ -211,12 +255,30 @@ public class MainActivity extends Activity {
         registerNetworkWatch();
         input.requestFocus();
         promptStoreIfNeeded();
+        app.sync().addListener(syncListener);
+        // A PDA stays on this screen all day, so the check repeats; a few seconds' delay lets
+        // the table finish loading on a cold start.
+        ui.removeCallbacks(syncTick);
+        ui.postDelayed(syncTick, 5000);
         // Back from "Chọn kho" with another store: the stock on screen belongs to the old one.
         String store = app.settings().storeId();
         if (shownStoreId != null && !shownStoreId.equals(store) && current != null && current.hasProduct()) {
             loadExtra(current, true);
         }
         shownStoreId = store;
+        // Back from the tag screen after a save: the tag type on screen may be the old one.
+        int edits = app.resolver().tagEdits();
+        if (edits != seenTagEdits && current != null && current.hasProduct()) loadExtra(current, true);
+        seenTagEdits = edits;
+    }
+
+    /** "Quản lý tem RFID", on product {@code productId} when it is >= 0. */
+    private void openTagConfig(long productId) {
+        if (historyDialog != null) historyDialog.dismiss();
+        if (popup != null) popup.dismiss();
+        Intent i = new Intent(this, TagConfigActivity.class);
+        if (productId >= 0) i.putExtra(TagConfigActivity.EXTRA_PRODUCT_ID, productId);
+        startActivity(i);
     }
 
     /** New flow: open the app -> pick the Circa store once -> scan. Asked once per screen. */
@@ -231,6 +293,8 @@ public class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        app.sync().removeListener(syncListener);
+        ui.removeCallbacks(syncTick);
         if (scanReceiver != null) {
             try { unregisterReceiver(scanReceiver); } catch (IllegalArgumentException ignored) {}
             scanReceiver = null;
@@ -270,10 +334,13 @@ public class MainActivity extends Activity {
         super.onDestroy();
         // A lookup may still finish after this; show()/loadExtra() check the flag.
         destroyed = true;
+        if (historyDialog != null) historyDialog.dismiss();
         if (popup != null) popup.dismiss();
         exec.shutdownNow();
         net.shutdownNow();
         nwNet.shutdownNow();
+        parentNet.shutdownNow();
+        histNet.shutdownNow();
         feedback.release();
     }
 
@@ -285,7 +352,37 @@ public class MainActivity extends Activity {
         handleScan(t);
     }
 
+    /**
+     * TÌM ID: number pad + "Nhập product ID" for one lookup, then back to scanning. While it is on,
+     * a wedge scanner could only type digits into the field, so it never outlives one lookup.
+     */
+    private void setFindMode(boolean on) {
+        if (on == findMode) return;
+        findMode = on;
+        InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        input.setText("");
+        input.setInputType(on ? InputType.TYPE_CLASS_NUMBER
+                : InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+                | InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD);
+        input.setHint(on ? "Nhập product ID" : scanHint);
+        findBtn.setText(on ? "HỦY" : "TÌM ID");
+        input.requestFocus();
+        keyboardShown = on;
+        if (Build.VERSION.SDK_INT >= 21) input.setShowSoftInputOnFocus(on);
+        if (on) {
+            // The keyboard must be rebuilt for the new input type before it is shown.
+            imm.restartInput(input);
+            imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
+        } else {
+            imm.hideSoftInputFromWindow(input.getWindowToken(), 0);
+        }
+    }
+
     private void toggleKeyboard() {
+        if (findMode) {
+            setFindMode(false);
+            return;
+        }
         InputMethodManager imm = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
         input.requestFocus();
         keyboardShown = !keyboardShown;
@@ -347,7 +444,10 @@ public class MainActivity extends Activity {
         lastAt = now;
 
         // A broadcast scanner keeps working while the popup is open; the new scan wins.
+        if (historyDialog != null) historyDialog.dismiss();
         if (popup != null) popup.dismiss();
+        // One lookup per TÌM ID; a scan arriving meanwhile also ends it.
+        setFindMode(false);
         showBusy(clean);
         exec.execute(new Runnable() {
             @Override
@@ -385,7 +485,9 @@ public class MainActivity extends Activity {
         } else if (repo.loadError() != null) {
             dataInfo.setText(repo.loadError());
         } else {
-            dataInfo.setText(String.format(Locale.US, "%,d", repo.size()).replace(',', '.') + " SP · " + repo.shortSourceLabel());
+            String sync = app.sync().progress();
+            dataInfo.setText(String.format(Locale.US, "%,d", repo.size()).replace(',', '.') + " SP · "
+                    + (sync.isEmpty() ? repo.shortSourceLabel() : syncShort(sync)));
         }
         Settings s = app.settings();
         if (s.canCallApi() && !hasNetwork()) {
@@ -405,6 +507,13 @@ public class MainActivity extends Activity {
         } else {
             storeBar.setText("Kho: " + s.storeLabel() + "  ›");
         }
+    }
+
+    /** "Đang đọc cấu hình tem Global 35%" -> "đồng bộ 35%": the header has one short line. */
+    static String syncShort(String progress) {
+        int sp = progress.lastIndexOf(' ');
+        boolean percent = sp >= 0 && progress.endsWith("%");
+        return "đồng bộ" + (percent ? progress.substring(sp) : "…");
     }
 
     private static void tint(View v, int color) {
@@ -435,16 +544,10 @@ public class MainActivity extends Activity {
 
     private void show(LookupResult r) {
         // A new result replaces whatever popup was open (e.g. one opened while "ĐANG TRA…").
+        if (historyDialog != null) historyDialog.dismiss();
         if (popup != null) popup.dismiss();
         refreshHeader();
-        if (r.status == LookupResult.ERROR) {
-            setCard(r.color(), r.headline(), r.error, false);
-        } else if (r.status == LookupResult.CONFIG) {
-            setCard(r.color(), r.headline(), r.source, false);
-        } else {
-            setCard(r.color(), r.headline(),
-                    r.rfidUnit != null ? "Dán tem trên: " + r.rfidUnit.toUpperCase(Locale.ROOT) : "", true);
-        }
+        showCard(r);
         current = r;
         renderPanel(r);
 
@@ -460,10 +563,23 @@ public class MainActivity extends Activity {
         input.requestFocus();
 
         if (r.hasProduct()) loadExtra(r, false);
+        loadParent(r, false);
         if (r.status == LookupResult.CONFIG) {
             // A settings QR may have brought a Circa key; continue with picking the store.
             storePrompted = false;
             promptStoreIfNeeded();
+        }
+    }
+
+    /** The coloured card: tag type and the unit the tag goes on, or the error. */
+    private void showCard(LookupResult r) {
+        if (r.status == LookupResult.ERROR) {
+            setCard(r.color(), r.headline(), r.error, false);
+        } else if (r.status == LookupResult.CONFIG) {
+            setCard(r.color(), r.headline(), r.source, false);
+        } else {
+            setCard(r.color(), r.headline(),
+                    r.rfidUnit != null ? "Dán tem trên: " + r.rfidUnit.toUpperCase(Locale.ROOT) : "", true);
         }
     }
 
@@ -483,6 +599,15 @@ public class MainActivity extends Activity {
         if (r.code != null) field(line, "QR:", r.code, true);
         else if (r.input != null && r.productId < 0) field(line, "Đầu vào:", r.input, true);
         showLine(idQr, line);
+        // The QR the label was printed from: what maps its UID to an EPC.
+        line = new SpannableStringBuilder();
+        String parent = r.code != null ? r.parentSummary() : null;
+        if (r.parentQr != null) {
+            field(line, "Parent QR:", parent, true);
+        } else if (parent != null) {
+            line.append("Parent QR:").append('\u00A0').append(parent);
+        }
+        showLine(parentLine, line);
         line = new SpannableStringBuilder();
         field(line, "Lô:", r.lot, false);
         field(line, "HSD:", r.expiry, false);
@@ -525,10 +650,69 @@ public class MainActivity extends Activity {
         } else {
             warnText.setVisibility(View.GONE);
         }
+        renderLots(r);
+        historyBtn.setVisibility(r.hasProduct() ? View.VISIBLE : View.GONE);
         moreHint.setVisibility(r.hasProduct() ? View.VISIBLE : View.GONE);
         // No product (lookup error): no stock lines, so no empty tinted box either.
         boolean anyStock = stockMeta.getVisibility() == View.VISIBLE || nwMeta.getVisibility() == View.VISIBLE;
         stockBox.setVisibility(anyStock ? View.VISIBLE : View.GONE);
+    }
+
+    /** Lots listed on the panel before "… còn n lô"; the popup has them all. */
+    static final int MAX_PANEL_LOTS = 10;
+
+    /**
+     * "Theo lô (n)" under the stock box for a product-id lookup: lot · expiry, SKU · location and
+     * the quantity, nearest expiry first. A scanned QR keeps its single Lô / HSD line instead.
+     */
+    private void renderLots(LookupResult r) {
+        lotBox.removeAllViews();
+        java.util.List<CircaClient.LotRow> rows = r.byProductId && r.hasProduct() && r.stock != null
+                ? CircaClient.lotRows(r.stock) : null;
+        if (rows == null || rows.isEmpty()) {
+            lotBox.setVisibility(View.GONE);
+            return;
+        }
+        lotBox.setVisibility(View.VISIBLE);
+        String unit = r.stock.baseUnit != null ? " " + r.stock.baseUnit : "";
+        lotBox.addView(lotText("THEO LÔ (" + rows.size() + ")", 12, true, 0xFF4B5563));
+        for (int i = 0; i < rows.size() && i < MAX_PANEL_LOTS; i++) {
+            CircaClient.LotRow row = rows.get(i);
+            LinearLayout line = new LinearLayout(this);
+            line.setOrientation(LinearLayout.HORIZONTAL);
+            line.setBaselineAligned(false);
+            line.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            line.setPadding(0, dp(4), 0, dp(4));
+            LinearLayout left = new LinearLayout(this);
+            left.setOrientation(LinearLayout.VERTICAL);
+            String head = "Lô " + (row.lot != null ? row.lot : "?") + (row.expiry != null ? " · HSD " + row.expiry : "");
+            left.addView(lotText(head, 14.5f, true, 0xFF111827));
+            String where = (row.sku != null ? row.sku : "") + (row.sku != null && row.location != null ? " · " : "")
+                    + (row.location != null ? row.location : "");
+            if (!where.isEmpty()) left.addView(lotText(where, 13, false, 0xFF4B5563));
+            line.addView(left, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1));
+            TextView q = lotText(CircaClient.qty(row.onHand) + unit, 15, true, row.onHand < 0 ? 0xFFB3261E : 0xFF1F2937);
+            q.setPadding(dp(8), 0, 0, 0);
+            line.addView(q, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT));
+            lotBox.addView(line);
+        }
+        if (rows.size() > MAX_PANEL_LOTS) {
+            lotBox.addView(lotText("… còn " + (rows.size() - MAX_PANEL_LOTS) + " lô, chạm để xem", 13, false, 0xFF6B7280));
+        }
+    }
+
+    private TextView lotText(String text, float sp, boolean bold, int color) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+
+    private int dp(int v) {
+        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
     }
 
     /** Appends "label value" (value darker, monospace for codes); a label stays with its value when wrapping. */
@@ -581,6 +765,14 @@ public class MainActivity extends Activity {
                         r.stockLoading = false;
                         if (x.detail != null) r.detail = x.detail;
                         if (x.stock != null) r.stock = x.stock;
+                        // A forced refresh re-read the tag configuration: it may have been edited.
+                        if (r.hasProduct() && Resolver.applyTag(r, x.tag, app.repo().get(r.productId),
+                                app.settings().circaClientId())) {
+                            // Warnings of resolve() about a missing configuration no longer hold.
+                            if (r.warning != null && (r.warning.startsWith("Circa chưa cấu hình")
+                                    || r.warning.startsWith("Product "))) r.warning = null;
+                            if (r == current) showCard(r);
+                        }
                         // The store may have changed while this was in flight.
                         dropStockOfOtherStore(r);
                         r.stockError = x.error;
@@ -629,6 +821,49 @@ public class MainActivity extends Activity {
         });
     }
 
+    /**
+     * Looks up the parent QR of the scanned label on Nextwaves. Nothing to do for a product-id
+     * lookup (no label) or a thuocsi.vn label (its own parent).
+     */
+    private void loadParent(final LookupResult r, final boolean force) {
+        if (destroyed || r.code == null || r.parentSelf || r.status == LookupResult.CONFIG || r.parentLoading) return;
+        // A code no service resolved is most likely a misread: do not spend a call on it.
+        if (r.status == LookupResult.ERROR && r.productId < 0 && !force) return;
+        r.parentLoading = true;
+        r.parentError = null;
+        refreshViewsFor(r);
+        parentNet.execute(new Runnable() {
+            @Override public void run() {
+                if (!force && r != current && r != popupFor) {
+                    ui.post(new Runnable() {
+                        @Override public void run() { r.parentLoading = false; refreshViewsFor(r); }
+                    });
+                    return;
+                }
+                Resolver.ParentExtra fetched;
+                try {
+                    fetched = app.resolver().fetchParent(r.code, force);
+                } catch (RuntimeException e) {
+                    fetched = new Resolver.ParentExtra();
+                    fetched.error = "lỗi khi tra Nextwaves: " + e;
+                }
+                final Resolver.ParentExtra x = fetched;
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        if (destroyed) return;
+                        r.parentLoading = false;
+                        if (x.run != null) {
+                            r.run = x.run;
+                            if (x.run.found) r.parentQr = x.run.parentQr;
+                        }
+                        r.parentError = x.error;
+                        refreshViewsFor(r);
+                    }
+                });
+            }
+        });
+    }
+
     private void dropNwOfOtherWarehouse(LookupResult r) {
         if (r.nw != null && !r.nw.warehouseId.equalsIgnoreCase(app.settings().nwWarehouseId())) r.nw = null;
     }
@@ -646,7 +881,12 @@ public class MainActivity extends Activity {
     private void openPopup(LookupResult r) {
         if (popup != null) popup.dismiss();
         popup = new ScanDetailDialog(this, r, new ScanDetailDialog.Host() {
-            @Override public void loadExtra(LookupResult res, boolean force) { MainActivity.this.loadExtra(res, force); }
+            @Override public void loadExtra(LookupResult res, boolean force) {
+                MainActivity.this.loadExtra(res, force);
+                if (force) loadParent(res, true);
+            }
+            @Override public void openHistory(LookupResult res) { MainActivity.this.openHistory(res); }
+            @Override public void editTag(LookupResult res) { openTagConfig(res.productId); }
             @Override public void popupClosed(LookupResult res) {
                 if (popupFor == res) popupFor = null;
                 input.requestFocus();
@@ -662,13 +902,63 @@ public class MainActivity extends Activity {
         boolean stale = r.stock == null || now - r.stock.fetchedAt >= Resolver.STOCK_TTL_MS
                 || r.nw == null || now - r.nw.fetchedAt >= Resolver.STOCK_TTL_MS;
         if (r.hasProduct() && stale && !r.stockLoading && !r.nwLoading) loadExtra(r, false);
+        if (r.parentQr == null && r.run == null) loadParent(r, false);
+    }
+
+    /** 30-day stock movements of the product of {@code r}, on top of whatever is showing. */
+    private void openHistory(LookupResult r) {
+        if (destroyed || !r.hasProduct()) return;
+        if (historyDialog != null) historyDialog.dismiss();
+        historyDialog = new StockHistoryDialog(this, r, new StockHistoryDialog.Host() {
+            @Override public void loadHistory(StockHistoryDialog d, boolean force) { MainActivity.this.loadHistory(d, force); }
+            @Override public void historyClosed(StockHistoryDialog d) {
+                if (historyDialog == d) historyDialog = null;
+                input.requestFocus();
+            }
+        });
+        historyDialog.show();
+        input.requestFocus();
+        loadHistory(historyDialog, false);
+    }
+
+    private void loadHistory(final StockHistoryDialog d, final boolean force) {
+        if (destroyed) return;
+        d.setLoading();
+        final long productId = d.productId();
+        histNet.execute(new Runnable() {
+            @Override public void run() {
+                Resolver.HistoryExtra fetched;
+                try {
+                    fetched = app.resolver().fetchHistory(productId, force);
+                } catch (RuntimeException e) {
+                    fetched = new Resolver.HistoryExtra();
+                    fetched.error = "Lỗi khi lấy lịch sử tồn kho: " + e;
+                }
+                final Resolver.HistoryExtra x = fetched;
+                ui.post(new Runnable() {
+                    @Override public void run() {
+                        // Closed meanwhile (button, Back or a new scan): nothing to show it on.
+                        if (destroyed || !d.isShowing()) return;
+                        d.setResult(x);
+                    }
+                });
+            }
+        });
     }
 
     @Override
     public void onBackPressed() {
-        // The popup does not take key focus (so scanners keep working), so Back arrives here.
+        // The popups do not take key focus (so scanners keep working), so Back arrives here.
+        if (historyDialog != null && historyDialog.isShowing()) {
+            historyDialog.dismiss();
+            return;
+        }
         if (popup != null && popup.isShowing()) {
             popup.dismiss();
+            return;
+        }
+        if (findMode) {
+            setFindMode(false);
             return;
         }
         super.onBackPressed();

@@ -28,6 +28,16 @@ public final class Settings {
     private static final String K_CLIENT_ID = "circa_client_id";
     private static final String K_NW_KEY = "nw_key";
     private static final String K_NW_WAREHOUSE = "nw_warehouse_id";
+    /** "storeId\nwarehouseId\nwarehouseName": the NW warehouse found by name for one Circa store. */
+    private static final String K_NW_FOUND = "nw_warehouse_found";
+    private static final String K_SYNC_AUTO = "sync_auto";
+    /** Last successful sync / last attempt (ms), catalogue size and time of the last catalogue walk. */
+    private static final String K_SYNC_AT = "sync_at";
+    private static final String K_SYNC_TRY = "sync_try_at";
+    private static final String K_SYNC_TOTAL = "sync_total";
+    private static final String K_SYNC_WALK = "sync_walk_at";
+    private static final String K_SYNC_MSG = "sync_msg";
+    private static final String K_SYNC_FAILED = "sync_failed";
 
     private final SharedPreferences sp;
 
@@ -88,16 +98,89 @@ public final class Settings {
         String k = nwKeyOverride();
         return k.isEmpty() ? BUILTIN_NW_KEY : k;
     }
-    /** NW warehouse UUID typed in Settings / a settings QR; "" = match the Circa store by name. */
+    /** NW warehouse UUID typed in Settings / a settings QR: used only for a store nothing else matches. */
     public String nwWarehouseOverride() { return headerSafe(sp.getString(K_NW_WAREHOUSE, "")); }
 
-    /** NW warehouse for the chosen Circa store: the override, else by store name; "" if none. */
+    /** How {@link #nwWarehouseId} found its answer. */
+    public static final int NW_WH_NONE = 0, NW_WH_BY_CODE = 1, NW_WH_BY_NAME = 2, NW_WH_FOUND = 3, NW_WH_TYPED = 4;
+
+    /**
+     * NW warehouse for the chosen Circa store, "" if none: the built-in list by POS code, then by
+     * store name, then the one found on NW for this store (saveNwWarehouseFound), and only then
+     * the UUID typed in Settings. Typed last, so a UUID entered for one store is not used for
+     * every store chosen afterwards.
+     */
     public String nwWarehouseId() {
-        String o = nwWarehouseOverride();
-        return !o.isEmpty() ? o.toLowerCase(java.util.Locale.ROOT) : NextwavesClient.warehouseFor(storeName());
+        String id = nwWarehouseMatched();
+        return !id.isEmpty() ? id : nwWarehouseOverride().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    /** {@link #nwWarehouseId} without the typed UUID: what the app matched by itself. */
+    public String nwWarehouseMatched() {
+        String id = NextwavesClient.warehouseFor(storeCode(), storeName());
+        return !id.isEmpty() ? id : nwWarehouseFound()[0];
+    }
+
+    public int nwWarehouseSource() {
+        if (!NextwavesClient.warehouseByCode(storeCode()).isEmpty()) return NW_WH_BY_CODE;
+        if (!NextwavesClient.warehouseByName(storeName()).isEmpty()) return NW_WH_BY_NAME;
+        if (!nwWarehouseFound()[0].isEmpty()) return NW_WH_FOUND;
+        return nwWarehouseOverride().isEmpty() ? NW_WH_NONE : NW_WH_TYPED;
+    }
+
+    /** "TAM VIET", or the start of the UUID when the name is not known. */
+    public String nwWarehouseLabel() {
+        String id = nwWarehouseId();
+        String[] found = nwWarehouseFound();
+        if (!id.isEmpty() && id.equals(found[0]) && !found[1].isEmpty()) return NextwavesClient.shortName(found[1]);
+        return NextwavesClient.warehouseLabel(id);
+    }
+
+    /** {id, name} of the NW warehouse found by name for the current store, or {"", ""}. */
+    private String[] nwWarehouseFound() {
+        String[] p = sp.getString(K_NW_FOUND, "").split("\n", -1);
+        String store = storeId();
+        if (p.length == 3 && !store.isEmpty() && p[0].equals(store) && NextwavesClient.isUuid(p[1])) {
+            return new String[] {p[1].toLowerCase(java.util.Locale.ROOT), p[2]};
+        }
+        return new String[] {"", ""};
+    }
+
+    /** Remembers the NW warehouse matched by name for one Circa store (see Resolver.fetchNw). */
+    public void saveNwWarehouseFound(String storeId, String warehouseId, String warehouseName) {
+        String name = warehouseName == null ? "" : warehouseName.replace('\n', ' ').trim();
+        sp.edit().putString(K_NW_FOUND, storeId + "\n" + warehouseId + "\n" + name).apply();
     }
 
     public boolean hasNwKey() { return !nwKey().isEmpty(); }
+
+    /** Refresh the local tag table from Circa's global configuration once a day (v1.5.0). */
+    public boolean syncAuto() { return sp.getBoolean(K_SYNC_AUTO, true); }
+    public void setSyncAuto(boolean on) { sp.edit().putBoolean(K_SYNC_AUTO, on).apply(); }
+    public long syncAt() { return sp.getLong(K_SYNC_AT, 0); }
+    public long syncTryAt() { return sp.getLong(K_SYNC_TRY, 0); }
+    public int syncTotal() { return sp.getInt(K_SYNC_TOTAL, -1); }
+    public long syncWalkAt() { return sp.getLong(K_SYNC_WALK, 0); }
+    public String syncMessage() { return sp.getString(K_SYNC_MSG, ""); }
+    /** The last attempt did not finish; {@link #syncMessage} says why. */
+    public boolean syncFailedLast() { return sp.getBoolean(K_SYNC_FAILED, false); }
+
+    public void syncAttempt(long at) { sp.edit().putLong(K_SYNC_TRY, at).apply(); }
+
+    public void syncDone(long at, int total, boolean walked, String message) {
+        SharedPreferences.Editor e = sp.edit().putLong(K_SYNC_AT, at).putInt(K_SYNC_TOTAL, total)
+                .putString(K_SYNC_MSG, message == null ? "" : message).putBoolean(K_SYNC_FAILED, false);
+        if (walked) e.putLong(K_SYNC_WALK, at);
+        e.apply();
+    }
+
+    /** {@code retrySoon}: stopped by hand, so the automatic run need not wait out the back-off. */
+    public void syncFailed(String message, boolean retrySoon) {
+        SharedPreferences.Editor e = sp.edit().putString(K_SYNC_MSG, message == null ? "" : message)
+                .putBoolean(K_SYNC_FAILED, true);
+        if (retrySoon) e.putLong(K_SYNC_TRY, 0);
+        e.apply();
+    }
 
     /** NW Authorization header; a bare key gets the "Bearer " scheme. */
     public String nwAuthorizationHeader() {
@@ -108,6 +191,21 @@ public final class Settings {
     }
 
     public boolean hasCircaKey() { return !circaKey().isEmpty(); }
+
+    /**
+     * The id part of the Circa key ("ck_u_abcd1234…", up to the dot; never the secret after it),
+     * so an operator can tell which key this PDA holds when Circa refuses a call.
+     */
+    public String circaKeyHint() {
+        return keyHint(circaKey());
+    }
+
+    static String keyHint(String key) {
+        if (key == null || key.isEmpty()) return "";
+        int dot = key.indexOf('.');
+        int n = dot > 0 ? Math.min(dot, 16) : Math.min(key.length() / 3, 8);
+        return key.substring(0, n) + "…";
+    }
     public boolean hasStore() { return !storeId().isEmpty(); }
     /** Circa lookups (QR, stock, product detail) need a key and a chosen store. */
     public boolean canCallCirca() { return online() && hasCircaKey() && hasStore(); }

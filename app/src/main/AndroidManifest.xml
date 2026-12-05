@@ -43,6 +43,13 @@
             android:windowSoftInputMode="stateHidden|adjustResize" />
 
         <activity
+            android:name=".TagConfigActivity"
+            android:exported="false"
+            android:label="Quản lý tem RFID"
+            android:theme="@style/SettingsTheme"
+            android:windowSoftInputMode="stateAlwaysHidden|adjustResize" />
+
+        <activity
             android:name=".CameraScanActivity"
             android:exported="false"
             android:screenOrientation="portrait"

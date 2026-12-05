@@ -28,6 +28,11 @@ public final class QrParser {
         public long productId = -1;
         public String code;
         public String text;
+        /**
+         * A thuocsi.vn link: such a label is minted once, so its code is its own parent QR. A
+         * Circa item link (qr.v2.circa.vn/item/…) may be a reprint of another QR.
+         */
+        public boolean thuocsi;
     }
 
     private static final Pattern DIGITS = Pattern.compile("\\d{1,10}");
@@ -84,7 +89,19 @@ public final class QrParser {
         }
         p.kind = QR_CODE;
         p.code = c;
+        p.thuocsi = isThuocsiLink(s);
         return p;
+    }
+
+    /** "thuocsi.vn/qr/…", with or without scheme / "www."; not a host that merely contains the name. */
+    static boolean isThuocsiLink(String text) {
+        String s = text.toLowerCase(java.util.Locale.ROOT);
+        int scheme = s.indexOf("://");
+        if (scheme >= 0) s = s.substring(scheme + 3);
+        int slash = s.indexOf('/');
+        if (slash <= 0) return false;
+        String host = s.substring(0, slash);
+        return host.equals("thuocsi.vn") || host.endsWith(".thuocsi.vn");
     }
 
     /** First 13 digits of a Buymed code (the mint timestamp), or null if it does not look like one. */

@@ -7,6 +7,25 @@ Tài liệu bàn giao cho agent/dev tiếp nhận. Viết ngày 08/11/2026, ở 
 
 ## 0. TL;DR
 
+- **v1.5.0 (01/12/2026; người dùng thử trên PDA 02/12/2026 và báo "đạt"):** (1) **Tự đồng bộ dữ liệu local từ cấu hình tem Global
+  của Circa mỗi 24 giờ** (chạy nền, có nút "Đồng bộ từ Circa ngay" trong Cài đặt) — không còn phải
+  nhập file; lần chạy thật đầu tiên cho thấy bảng đóng gói 15/11 đã lệch **8.402 SP** (8.252 SP từ tem
+  thường → tem gập). (2) Quét QR hiện thêm dòng **Parent QR** (mã gốc dùng để map UID ↔ EPC), lấy từ
+  Nextwaves; mã `thuocsi.vn/qr/…` tự là Parent QR, không gọi API. Chi tiết mục 2h.
+- **v1.4.0 (24/11/2026, chưa thử trên PDA):** v1.3.0 người dùng xác nhận đã ổn trên PDA. (1) Kho
+  Nextwaves **tự nối theo mã POS** của kho Circa đang chọn (bảng 25 kho có sẵn), kho ngoài bảng tự tìm
+  theo tên qua `GET /warehouses`; UUID nhập tay chỉ còn là phương án cuối. (2) Popup: nút **DS THẺ**
+  cạnh "Tồn NW" thả xuống danh sách EPC đang tồn kèm số lượng trên từng thẻ. Chi tiết mục 2f.
+  Bổ sung cùng bản (cùng ngày, mục 2g): (3) **Loại tem + đơn vị dán tem lấy trực tiếp từ Circa** khi
+  quét (local chỉ còn là dự phòng); (4) màn **Quản lý tem RFID** (nút TEM): tìm SP → chọn loại tem +
+  đơn vị RFID → Lưu lên Circa theo Client hoặc Global. **Chưa có lần gọi thật nào tới các API cấu
+  hình tem bằng khóa `ck_u_`** lúc viết; sau đó người dùng đưa khóa có quyền ghi và **đã gọi thật
+  được cả đọc lẫn lưu** từ code của app trên JVM (cuối mục 2g). Giao diện màn TEM chưa kiểm lại trên PDA.
+- **v1.3.0 (22/11/2026, chưa thử trên PDA):** v1.2.1 người dùng xác nhận đã ổn trên PDA. Thêm
+  (1) nút **TÌM ID** (bàn phím số) tra theo product ID, kết quả như khi quét QR kèm danh sách **"Theo
+  lô"** (lô · HSD · SKU · vị trí · số lượng); (2) **lịch sử tồn kho 30 ngày** của sản phẩm (popup: tồn
+  đầu kỳ, nhập, xuất, tồn hiện tại + từng giao dịch) từ `POST /v1/inventory/history` của Circa.
+  **Chưa biết khóa `ck_u_` có được gọi endpoint lịch sử không** — phải thử trên PDA. Chi tiết mục 2e.
 - **v1.2.0 (17/11/2026, chưa thử trên PDA):** theo yêu cầu UI của người dùng: hàng quét chỉ còn ô
   nhập + ABC (bỏ TRA, CAM), thẻ loại tem nhỏ lại, khung sản phẩm xếp *ID·QR → Lô·HSD → SKU → Tồn POS
   → Tồn NW*, bỏ dòng "Nguồn" ở màn chính và popup. Thêm **"Tồn NW"** = số thẻ EPC còn tồn trên
@@ -222,6 +241,246 @@ bị dịch theo baseline.
 Đã chạy: biên dịch, 29/29 test, aapt2 link layout mới; APK `dist/rfid-tem-check-1.2.1.apk` (có khóa NW,
 không commit) ký khóa release, chứng chỉ khớp, đã chép vào `Download` của PDA. **Chưa** xem trên PDA.
 
+### 2e. v1.3.0 (versionCode 7, 22/11/2026): tìm theo product ID + lịch sử tồn kho
+
+Yêu cầu người dùng (v1.2.1 đã ổn trên PDA): ô tìm product_id, giao diện như khi quét QR nhưng trả theo
+từng lô-date / SKU, quan trọng nhất là Tồn POS và Tồn NW; và xem lịch sử tồn kho của product trong 1
+tháng gần nhất (kèm capture `pos.v2.circa.vn/danh-sach-ton-kho`, không commit). Lựa chọn của họ khi
+được hỏi: nút TÌM ID cạnh ABC (không làm màn hình riêng); lịch sử dạng tóm tắt + từng giao dịch.
+
+- **TÌM ID** (`MainActivity.setFindMode`): ô quét chuyển sang bàn phím số, gợi ý "Nhập product ID",
+  nút đổi thành HỦY; gửi xong (hoặc có mã quét tới, bấm HỦY / ABC / Back) thì trở về chế độ quét. Gõ số
+  vào ô quét qua ABC vẫn tra được như trước. Trong chế độ này máy quét kiểu wedge chỉ gõ được chữ số
+  vào ô → vì vậy chế độ tự thoát sau một lần tìm; broadcast không bị ảnh hưởng.
+- **Theo lô** (`LookupResult.byProductId`, `CircaClient.lotRows`, `MainActivity.renderLots`): chỉ với
+  kết quả tra theo product ID (gõ tay hoặc QR có `p=`); mỗi dòng = một lô ở một vị trí của một SKU, bỏ
+  dòng tồn 0, HSD gần nhất trước, tối đa 10 dòng trên màn chính (popup có đủ). HSD tách từ đuôi
+  `lot_date` (`splitLot`). Quét QR thường giữ nguyên một dòng Lô · HSD của chính mã đó.
+- **Tồn NW vẫn theo sản phẩm**, không theo lô (sổ kho NW không có lô).
+- **Lịch sử tồn kho** (`CircaClient.history/parseHistory/historyView`, `Resolver.fetchHistory`,
+  `StockHistoryDialog`, executor riêng `MainActivity.histNet`): nút "LỊCH SỬ TỒN KHO 30 NGÀY" dưới ô
+  tồn (mọi kết quả có sản phẩm) và nút LỊCH SỬ trong popup. Tồn đầu kỳ = tồn hiện tại − tổng có dấu
+  các giao dịch trong 30 ngày; Nhập/Xuất chỉ tính giao dịch ra vào kho, các bước nội bộ vẫn liệt kê
+  (ghi "nội bộ", số màu xám); nếu nội bộ không triệt tiêu thì hiện thêm dòng "Chuyển nội bộ chưa
+  khớp". Cache 60 s theo kho + SP. Popup không lấy focus phím như popup chi tiết; quét mã mới đóng nó.
+  401/403 ở endpoint này (sau khi tồn kho gọi được) → "Khóa API Circa không xem được lịch sử tồn kho".
+- Gợi ý ô quét rút thành "Quét mã QR" (ô hẹp hơn vì thêm nút).
+- **`tools/build_win.sh` + `tools/ApkSign.java`** (backlog B7): đường build Windows của mục 7e nay nằm
+  trong repo — aapt2 → javac → quét `invokedynamic` → JUnit → D8 → gộp dex, ký v1+v2, verify, so chứng
+  chỉ release, kiểm lề 4 byte. `tools/build_win.sh test` chỉ biên dịch + test. Phiên bản đọc từ
+  `build_apk.sh` và báo lỗi nếu `app/build.gradle` khác.
+
+Đã chạy (22/11/2026, Windows): biên dịch toàn bộ (có `BuiltinKeys.java`), không có `invokedynamic`,
+**37/37 test** (21 `LogicTest` + 8 `NextwavesTest` + 8 `StockHistoryTest`); test đối chiếu **phản hồi
+thật trong capture** (`-Dcirca.history=…`): 45 giao dịch SP 4751, tổng có dấu = 29 = tồn hiện tại, nội
+bộ = 0, mọi `lot_date` tách được HSD, mọi `type` có nhãn. APK `dist/rfid-tem-check-1.3.0.apk` (có khóa
+NW, không commit) ký khóa release, chứng chỉ khớp `2441b374…`.
+
+**Chưa chạy / chưa kiểm:**
+- **Gọi thật `/v1/inventory/history`:** token phiên trong capture đã hết hạn (401, cả tồn kho lẫn lịch
+  sử), không có khóa `ck_u_` trên máy build → chưa có lần gọi thật nào từ code của app, và **chưa biết
+  khóa `ck_u_` có quyền không**. Thử đầu tiên trên PDA; nếu báo "không xem được lịch sử" thì xin Circa
+  cấp quyền hoặc tìm endpoint khác.
+- Sản phẩm hết tồn (không còn dòng SKU để lấy `seller_code`): app thử `seller_code` rỗng, chưa biết
+  API trả gì.
+- Toàn bộ giao diện mới trên PDA: nút TÌM ID + bàn phím số, khối "Theo lô" trên 480×800, popup lịch
+  sử (cuộn danh sách, LÀM MỚI, Back), mở lịch sử rồi quét mã mới.
+- ~~Biên dịch khi **không có** `BuiltinKeys.java`~~ — đã chạy 24/11/2026 (javac toàn bộ trừ file
+  đó + 37/37 test trên các lớp vừa biên dịch); chưa dựng APK không khóa, CI sẽ làm khi push.
+
+### 2f. v1.4.0 (versionCode 8, 24/11/2026): tự nối kho NW theo POS + danh sách EPC
+
+Yêu cầu người dùng (v1.3.0 đã ổn trên PDA; họ gọi bản này là "v0.1.4"): chọn POS xong thì Tồn NW tự
+chạy, không phải nhập UUID kho NW (kèm bảng POS → warehouseId: 21 kho, sau đó bổ sung 4 kho); và tại
+"Tồn NW: n thẻ" trong popup có nút thả xuống danh sách EPC/UID.
+
+- **Bảng kho** `NextwavesClient.WAREHOUSES` (mã POS, tên kho, UUID; 25 dòng). Thứ tự tìm kho NW
+  (`Settings.nwWarehouseId`): (1) bảng theo **mã POS** (`store_code`) → (2) bảng theo **tên kho** (trùng
+  cả tên, bỏ dấu / hoa thường; bản cũ khớp "có chữ LUMINA") → (3) kho đã **tự tìm trên NW** cho đúng
+  `store_id` này (`nw_warehouse_found`) → (4) **UUID nhập tay**. Thay đổi hành vi: UUID nhập tay không
+  còn đè lên kho tự khớp — PDA của người dùng đang lưu UUID Tam Viet, giữ thứ tự cũ thì đổi POS vẫn
+  đếm thẻ ở Tam Viet.
+- **Tự tìm trên NW** (`Resolver.findNwWarehouse`, chạy trong `fetchNw` khi bước 1–2 không ra):
+  `GET /warehouses` (khóa public gọi được), bỏ kho `transit` / đã đóng, khớp tên với kho Circa, lưu
+  theo `store_id`. Danh sách giữ trong phiên; không khớp thì 10 phút sau (hoặc bấm LÀM MỚI) mới hỏi
+  lại. Không ra và không có UUID nhập tay → "không tìm thấy kho Nextwaves trùng tên <kho>". Nhờ vậy
+  kho mở sau này không cần build lại APK, miễn tên trên NW trùng tên trên Circa.
+- **Danh sách EPC** (`EpcStock.epcs`, `Ledger.inStock`): lấy từ chính sổ kho đã tải để đếm, **không
+  thêm lần gọi nào**; khi phải tra từng thẻ (bước 4) thì là các thẻ `active`, số lượng = `baseQuantity`.
+  Sắp theo mã EPC. Popup (`ScanDetailDialog.renderEpcs`, `dialog_scan.xml`): nút "DS THẺ ▾" / "ẨN THẺ ▴"
+  bên phải dòng Tồn NW, chỉ hiện khi có ≥ 1 thẻ; mỗi dòng `1.  <EPC> · 3 cái`; tối đa 300 dòng rồi
+  "… còn n thẻ nữa"; trạng thái mở giữ khi LÀM MỚI. Màn chính không đổi.
+- "UID": `/integrations/circa/epcs/{epc}` trả `unitUid` trùng với EPC (mẫu thử) nên chỉ hiện một mã.
+  Lô / HSD / đơn vị từng thẻ **chưa làm** (1 call mỗi thẻ; mẫu thử trả `lot`, `expiry` = null).
+- Nhãn kho NW trong popup và Cài đặt: tên kho ("TAM VIET") thay cho "7b9fde8f…"; dòng trạng thái ở Cài
+  đặt ghi cách nối (mã POS / tên kho / tự tìm trên Nextwaves / UUID nhập tay).
+
+Đã chạy (24/11/2026, Windows): biên dịch có và **không có** `BuiltinKeys.java`, không có
+`invokedynamic`, **40/40 test** (21 `LogicTest` + 11 `NextwavesTest` + 8 `StockHistoryTest`; mới: khớp
+theo mã POS / tên, bảng 25 kho không trùng và đúng dạng, `parseWarehouses` + khớp tên, danh sách EPC
+từ sổ kho). APK `dist/rfid-tem-check-1.4.0.apk` (có khóa NW, không commit) ký khóa release, chứng chỉ
+khớp `2441b374…`, SHA-256 `16515131…bbe14`.
+
+**NW thật** (`NextwavesClient` trên JVM, khóa trên máy build): `warehouses()` trả 25 kho mở, **25/25
+dòng của bảng khớp cả tên lẫn UUID**, không kho nào trên NW nằm ngoài bảng. Danh sách EPC = số thẻ và
+tổng = `rfidStock` ở cả 5 lần thử: 10871 Lumina 31 thẻ / 93 cái; 10871 Tam Viet 30 / 90; 2013079 Lumina
+146 / 1.460; 1467 Florita 1 / 1.104 viên; 10871 Urban 0. 0,1–0,3 s mỗi SP.
+
+**Chưa chạy / chưa kiểm:**
+- Trên PDA: đổi qua vài POS xem Tồn NW tự chạy (kể cả khi ô UUID trong Cài đặt còn lưu Tam Viet); nút
+  DS THẺ trên 480×800, danh sách dài (146 thẻ), quét mã mới khi danh sách đang mở.
+- Nhánh "tự tìm trên NW" khi chạy trong app: mọi kho NW hiện có đều đã nằm trong bảng nên chưa có kho
+  thật nào đi qua nhánh này; mới test phần parse + khớp tên và lần gọi `/warehouses`.
+- Thứ tự ưu tiên trong `Settings.nwWarehouseId` không có unit test (`Settings` cần `Context`).
+- Danh sách EPC ở nhánh tra từng thẻ (bước 4): không có SP nào đang lệch sổ để thử thật.
+- Giả định `store_code` của Circa đúng dạng `POS0059` (theo nhãn "POS0059 · CIRCA TAM VIET" trên ảnh
+  PDA); nếu khác thì vẫn khớp được theo tên.
+
+### 2g. v1.4.0 bổ sung (24/11/2026): cấu hình tem lấy từ Circa + màn Quản lý tem RFID
+
+Yêu cầu người dùng trước khi QA 1.4.0 (vẫn versionCode 8, chưa ai cài bản 2f): (1) làm trên PDA màn
+`admin.v2.circa.vn/quan-ly-product-tag` (tìm product → "Loại tem RFID" + "Đơn vị RFID" → Lưu, theo
+Global hoặc Client 1); (2) "Loại tem" / "Đơn vị" trong app đang lệch Circa (2009922: local ghi tem
+gập · hộp, Circa là tem gập · lốc) → người dùng chọn **lấy trực tiếp từ Circa**. API lấy từ file
+capture trang admin của người dùng (MCP Circa không có operation nào về tem RFID); chi tiết `docs/API.md`.
+Người dùng xác nhận khóa Circa trên PDA có quyền ghi.
+
+- **Khi quét** (`Resolver.effectiveTagConfig`, gọi ngay trong `resolve` để màu thẻ + tiếng bíp đúng từ
+  đầu): đọc cấu hình **Client** của SP; chưa có loại tem thì đọc **Global**. Có → `tagType`, `rfidUnit`,
+  `status` theo Circa, `tagSource` = "Circa · Client 1" / "Circa · Global"; nếu local ghi khác thì
+  `localTag` (popup: dòng "Dữ liệu local ghi"). Cache 10 phút theo `clientId/productId`; LÀM MỚI trong
+  popup đọc lại (`Extra.tag`); lưu ở màn TEM thì xóa cache của SP (`tagChanged`) và màn chính tự làm
+  mới khi quay lại. Timeout ngắn (3 s nối / 4 s đọc).
+- **Dự phòng local** như trước khi: tắt online / không có khóa; mất mạng hoặc Circa 5xx (30 s sau mới
+  hỏi lại); khóa bị 401/403 (không hỏi lại tới khi đổi khóa / kho); Circa chưa cấu hình ở cả hai phạm
+  vi (kèm cảnh báo). Thêm tối đa 2 lần gọi cho mỗi SP mới trong 10 phút — đánh đổi người dùng chọn.
+- **Màn Quản lý tem RFID** (`TagConfigActivity`, `activity_tag_config.xml`): vào bằng nút **TEM** ở
+  hàng ô quét màn chính, hoặc **SỬA CẤU HÌNH TEM ›** trong popup (mở sẵn SP). Phạm vi `CLIENT n` |
+  `GLOBAL` (Global chỉ hiện khi `client_id` = 1, như trang admin), dải màu riêng. Ô nhập: số → product
+  ID; mã QR → `Resolver.resolve`; chữ → tìm theo tên (`/v1/product`, tối đa 20 kết quả). Ô chọn lớn
+  cho loại tem và từng đơn vị (ghi quy đổi "1 lốc = 4 hộp"); dòng "Sẽ đổi: Tem gập → Tem thường · lốc →
+  hộp"; LƯU chỉ bật khi có thay đổi và đủ loại tem + đơn vị; Global hỏi lại trước khi lưu; đổi SP /
+  phạm vi / thoát khi chưa lưu thì hỏi. Lưu xong con trỏ về ô quét để làm SP tiếp.
+- `X-Circa-App`: trang admin gửi `admin`, app gửi `pos`. Chưa biết khóa API cần giá trị nào ở các
+  endpoint này → `CircaClient.tagRequest` gọi `pos`, bị 403 thì thử lại một lần với `admin`.
+- Không làm: danh sách toàn bộ SP phân trang, Export / Import Excel của trang admin.
+
+Đã chạy (24/11/2026, Windows): `tools/build_win.sh` — không `invokedynamic`, **51/51 test** (40 cũ + 11
+`TagConfigTest`: parse Global / Client / chưa cấu hình / kế thừa Global, body PUT đúng từng trường như
+capture, quy đổi đơn vị, dòng thay đổi, Client thắng Global, áp cấu hình lên kết quả quét, parse tìm
+kiếm). APK `dist/rfid-tem-check-1.4.0.apk` ký khóa release, chứng chỉ khớp `2441b374…`, SHA-256
+`82ad1a60…634823` (thay bản `16515131…` của mục 2f).
+
+**Chưa chạy / chưa kiểm — tất cả phần này chưa có lần gọi Circa thật nào:**
+- Khóa `ck_u_` có gọi được 2 API list và 2 API PUT không, và với `X-Circa-App` nào.
+- Danh sách Client trả gì cho SP chưa có cấu hình riêng (kế thừa Global kèm `rfid_config_scope:
+  GLOBAL`, hay rỗng) — code xử lý cả hai, chưa thấy phản hồi thật.
+- `/v1/product?query=name_or_id=` với khóa API (tìm theo tên).
+- Toàn bộ giao diện màn TEM trên 480×800; máy quét (wedge / broadcast) trong màn này; hộp thoại hỏi
+  khi có thay đổi chưa lưu.
+- Thử trên PDA: quét 2009922 → phải ra "TEM GẬP · LỐC", popup ghi "Nguồn cấu hình tem: Circa · …";
+  TEM → 2009922 → đổi rồi đổi lại ở Client 1 và Global, đối chiếu trang admin.
+
+**Gọi Circa thật (24/11/2026 tối, khóa `ck_u_` có quyền ghi do người dùng đưa, lưu ở
+`.build-cache/circa_key.txt`, gitignored):** `/v1/authz/me` cho thấy khóa có `product_rfid.view /
+manage / master_manage`. Bằng `CircaClient` trên JVM, `X-Circa-App: pos` (không cần `admin`), có và
+không có `X-Store-Id`: 2 API list trả 200; **lưu 2009922 sang Tem thường · hộp rồi trả lại Tem gập ·
+lốc ở cả Client 1 và Global đều 200 và đọc lại thấy đổi đúng** (người dùng cho phép; dữ liệu đã về
+như cũ). Danh sách Client của 2009922 trả `rfid_config_scope: CUSTOMER`. Tìm theo tên
+(`/v1/product`) trả 400 "X-Store-Id is required" khi chưa chọn kho, 200 khi có.
+
+**Phản hồi từ PDA (ảnh 20:46 24/11):** người dùng báo sửa không lưu được, dữ liệu vẫn như cũ; ảnh cho
+thấy thẻ sản phẩm nền xanh đậm chữ không đọc được (`bg_card` → đổi sang `bg_panel`) và vùng cuộn quá
+thấp (đã thu gọn các hàng cố định). API lưu chạy đúng với khóa mới nên **nghi PDA còn dùng khóa cũ
+("Người xem") → PUT bị 403**; dải lỗi giờ ghi rõ "✗ CHƯA LƯU ĐƯỢC (HTTP 403)". Chưa xác nhận.
+
+**Lỗi che thông báo (tìm ra 21:10 24/11):** người dùng cài bản sửa, vẫn "bấm LƯU không có gì xảy ra"
+(ảnh 21:01, SP 147665). Nguyên nhân phía app: khi lưu lỗi, `renderEditor()` vẽ lại dòng vàng "Sẽ đổi: …"
+đè ngay lên dải đỏ báo lỗi → màn hình y như chưa bấm. Đã sửa (`saveError` giữ dải đỏ tới khi chọn lại).
+**Lý do Circa từ chối lệnh lưu từ PDA vẫn chưa biết** — bản mới sẽ hiện mã HTTP + lý do. Cùng lúc, theo
+yêu cầu người dùng, đã lưu từ máy build (code của app, cùng khóa): 147665 Client 1 Tem gập → **Tem
+thường** · gói, HTTP 200, đọc lại đúng → đường API không lỗi với khóa này.
+
+**Kiểm lại 01/12/2026 (máy build, chưa có phản hồi mới từ PDA):** `tools/build_win.sh test` 51/51;
+`dist/rfid-tem-check-1.4.0.apk` (21:07 24/11, SHA-256 `82ad1a60…634823`) có chuỗi báo lỗi của bản sửa
+`saveError`. `.build-cache/circa_key_qr.png` giải mã ra `RFIDCFG:{"circaKey":…}` đúng khóa trong
+`.build-cache/circa_key.txt`; khóa đó vẫn gọi được `/v1/authz/me` (200, đủ `product_rfid.view / manage
+/ master_manage`). Đọc lại Circa: 147665 Client 1 đang là **Tem gập · gói** — khác lần lưu từ máy build
+tối 24/11 (Tem thường · gói), tức là sau đó có người đổi lại (PDA hay trang admin thì chưa biết);
+2009922 vẫn Tem gập · lốc ở cả hai phạm vi. Việc còn lại vẫn là A0d: cài bản 21:07, quét QR khóa ở màn
+chính, vào TEM lưu thử và đọc dải đỏ nếu lỗi. README đã cập nhật theo 1.3.0 / 1.4.0; `.gitignore` thêm
+`UI_PDA/` và `New folder/` (ảnh chụp PDA).
+
+### 2h. v1.5.0 (versionCode 9, 01/12/2026): đồng bộ Global 24 giờ + Parent QR
+
+Yêu cầu người dùng (01/12/2026): (1) thay vì cập nhật file lên PDA, đồng bộ dữ liệu của trang
+`admin.v2.circa.vn/quan-ly-product-tag?scope=global` mỗi 24 giờ; (2) khi quét QR, hiện thêm
+**Parent_QR** — mã gốc dùng để map UID với EPC: mã `thuocsi.vn/qr/…` chính là Parent QR (tem thuocsi
+chỉ gen một lần), mã `qr.v2.circa.vn/item/…` phải tra vì có thể in lại từ một QR gốc; lệnh tra nằm
+trong public docs của Nextwaves. Kèm tài liệu Buymed "API mapping tem RFID" (2 API ghi nhận EPC —
+**app không gọi**, chỉ dùng để hiểu luồng; file ở Downloads của người dùng, không commit).
+
+**Đồng bộ Global** (`GlobalSync` logic thuần + `SyncManager` chạy nền, `docs/API.md` mục A):
+- Bước 1, danh mục: `GET /v1/product/products?limit=100&cursor=…` (id + tên, ~500 byte / SP; API của
+  trang admin `/v1/product` nặng ~20 KB / SP nên không dùng). Trang đầu kèm `include_total=true`; **chỉ
+  đi hết danh mục (~730 lần gọi) khi tổng số SP khác lần trước, hoặc đã 7 ngày** — đây là cách tìm SP mới
+  và tên mới.
+- Bước 2, cấu hình: `POST /v1/product/admin/rfid-tag-types/list` với 500 id một lần (~150 lần gọi,
+  ~1,2 MB JSON mỗi lần) cho mọi id đang có + id mới → `type_tag`, `rfid_unit_name`.
+- Tất cả hoặc không: lỗi giữa chừng (mạng, 5xx thử lại 3 lần; 401/403 dừng ngay) thì bảng giữ nguyên.
+  Xong thì ghi `filesDir/products.tsv.gz` + file đánh dấu `products.synced` (nhãn "Đồng bộ từ Circa
+  (Global) …", header màn chính "Circa dd/MM") và đổi bảng trong RAM; quét vẫn chạy trong lúc đồng bộ.
+- Lịch: màn chính hỏi "đến hạn chưa" 5 giây sau khi mở và mỗi 10 phút (PDA để app mở cả ngày, không
+  dùng JobScheduler / WorkManager): bật tự đồng bộ + online + có khóa Circa + có mạng + đã 24 giờ từ
+  lần thành công + 1 giờ từ lần thử hỏng. Header hiện "… SP · đồng bộ 35%". Cài đặt: ô chọn "Tự đồng
+  bộ … mỗi 24 giờ" (mặc định **bật**, lưu ngay), dòng trạng thái, nút "Đồng bộ từ Circa ngay" / "Dừng
+  đồng bộ". Nhập file tay vẫn được nhưng lần đồng bộ sau sẽ ghi đè; "Dữ liệu gốc" xóa cả file đánh dấu.
+- SP có trong bảng nhưng Circa không trả về: giữ như cũ. SP Circa đã xóa không bị xóa khỏi bảng.
+- Khi quét online, loại tem vẫn đọc trực tiếp Client → Global như 1.4.0; bảng đồng bộ là dự phòng lúc
+  mất mạng / Circa lỗi (và là thứ dòng "Dữ liệu local ghi" so sánh).
+
+**Parent QR** (`NextwavesClient.labelRun`, `Resolver.fetchParent`, `MainActivity.loadParent`):
+- `GET /printing/labels/generations/{code}` của Nextwaves (1 lần gọi, không cần kho): trả `parentQr`
+  và `children[] {unitUid, mapped, epc, tagStatus}`. `code` là mã trần, cả URL, mã con, mã cha hoặc
+  chính EPC đều được. 404 `CIRCA_LABEL_GENERATION_NOT_FOUND` = NW chưa có lần in nào cho mã đó.
+- Màn chính: dòng `Parent QR: …` dưới dòng ID · QR (đang tra… / chưa có trên Nextwaves / lỗi). Popup:
+  "Parent QR", "UID" + "EPC" của chính tem đó (gộp "UID = EPC" khi QR của tem chính là EPC; "chưa gắn
+  thẻ" khi tem đã in nhưng chưa nhập kho), "Lần in của Parent QR: 12 tem · 12 đã gắn EPC".
+- `QrParser.Parsed.thuocsi`: host đúng `thuocsi.vn` (hoặc `*.thuocsi.vn`) → `parentQr` = chính mã,
+  `parentSelf`, không gọi NW. Mã trần (gõ tay / không có link) coi như chưa biết → hỏi NW.
+- Executor riêng `parentNet` (không chờ sau việc đếm thẻ). Cache theo mã trong phiên; mã NW chưa có
+  hoặc tem chưa gắn EPC hỏi lại sau 10 phút; LÀM MỚI trong popup hỏi lại ngay. Mã không tra ra sản phẩm
+  (lỗi) thì không hỏi Parent QR.
+
+Đã chạy (01/12/2026, Windows): `tools/build_win.sh` — không `invokedynamic`, **66/66 test** (51 cũ + 9
+`GlobalSyncTest` + 6 `ParentQrTest`). APK `dist/rfid-tem-check-1.5.0.apk` (có khóa NW, không commit) ký
+khóa release, chứng chỉ khớp `2441b374…`, SHA-256 `af42918b…517fa1`.
+
+**Gọi thật bằng code của app trên JVM (khóa trên máy build, chỉ đọc):**
+- Parent QR: `B51A217125B970000000266B` (mã trên ảnh PDA của người dùng, SP 1586) → `1796096258159B924`,
+  UID = EPC; `1794363702000C11` → `1792663313190C187`, EPC `E280691500005029AFE121CF`, 12 tem · 12 đã
+  gắn; hỏi bằng chính mã cha cũng ra; `1791448234209AA1` (ví dụ thuocsi trong tài liệu) và mã bịa →
+  "chưa có trên Nextwaves"; khóa giả → 401 + thông báo. 0,1–0,8 s mỗi mã.
+- Đồng bộ đầy đủ từ `assets/products.dat`: 878 lần gọi, **239 giây**, 73.077 SP hỏi / 73.077 trả về;
+  8.402 SP đổi (8.252 thường → gập, 16 gập → thường, 41 mới cấu hình, 93 chỉ đổi đơn vị), 683 SP mới,
+  715 SP đổi tên. Sau đồng bộ: thường 34.488 · gập 29.413 · chưa cấu hình 9.176. Chạy lại không đi danh
+  mục với heap giới hạn 64 MB: xong, ~33 MB. 2009922 từ "tem gập · hộp" thành "tem gập · lốc" (đúng
+  điều người dùng báo lệch ở mục 2g).
+
+**Chưa chạy / chưa kiểm:**
+- **02/12/2026: người dùng cài 1.5.0 lên PDA và báo "done, đạt"** — không kèm chi tiết từng mục
+  (thời gian đồng bộ lần đầu, ảnh màn hình, và việc lưu ở màn TEM còn treo từ 1.4.0 có nằm trong lần
+  thử này không thì chưa rõ). Các dòng dưới đây là danh sách viết trước lần thử đó.
+- Toàn bộ trên PDA: lần đồng bộ đầu (thời gian và bộ nhớ trên CT48 qua Wi-Fi kho; máy ngủ giữa chừng
+  thì lần đó hỏng và 1 giờ sau thử lại), header "đồng bộ 35%" / "Circa dd/MM" có vừa 480 px không, khu
+  đồng bộ trong Cài đặt, dòng Parent QR trên màn chính và popup.
+- Khóa Circa trên PDA có đọc được 2 API trên không (khóa trên máy build có `product.view` +
+  `product_rfid.view`); bị 401/403 thì Cài đặt ghi lý do và mỗi giờ thử lại một lần gọi.
+- `SyncManager` (lịch, hủy, ghi file) không có unit test — cần `Context`; chỉ `GlobalSync` được test.
+- `assets/products.dat` **chưa** được làm mới từ Circa: bản cài mới vẫn bắt đầu bằng bảng 15/11 cho tới
+  lần đồng bộ đầu (vài giây sau khi mở app, nếu có mạng + khóa).
+- Cursor của danh mục là base64 `{"a":<product_id cuối>}`; app không dựa vào điều đó (chỉ chuyển tiếp).
+
 ## 3. Vấn đề cốt lõi: QR không chứa product_id
 
 `1787548411337B731` = `1787548411337` (epoch ms lúc sinh mã, 13 chữ số) + `B7` (machineCode) +
@@ -300,9 +559,12 @@ Java thuần, framework Android, không AndroidX. Phụ thuộc duy nhất: `com
 |---|---|
 | `RfidApp` | Application; giữ singleton `ProductRepository`, `ScanCache`, `Settings`, `Resolver`; nạp dữ liệu nền khi khởi động |
 | `MainActivity` | Màn hình quét. Nhận input qua keyboard wedge (Enter/Tab/`\n`), broadcast, camera. Bỏ trùng cùng chuỗi trong 800 ms. Header có dòng **Kho** (chạm → chọn kho), thẻ loại tem có màu, khung sản phẩm (chạm → popup), bộ đếm — ba phần này là header của `ListView` lịch sử (`main_header.xml`, từ v1.1.1) nên cuộn cùng lịch sử; lịch sử 200 dòng gần nhất (chỉ trong RAM, chạm → popup; vị trí trừ `getHeaderViewsCount()`). Mỗi lần quét cuộn về đầu. Mở popup mà Tồn POS hoặc Tồn NW cũ hơn 60 s thì tự lấy lại. Ba executor: `exec` (tra mã), `net` (Tồn POS/chi tiết), `nwNet` (Tồn NW). Từ v1.2.0 hàng quét chỉ có ô nhập + ABC. Lần đầu có khóa mà chưa chọn kho → tự mở `StoreActivity` |
+| `StockHistoryDialog` | Popup lịch sử tồn kho 30 ngày (v1.3.0): tóm tắt tồn đầu kỳ / nhập / xuất / tồn hiện tại + `ListView` giao dịch; cùng kiểu cửa sổ không lấy focus phím như `ScanDetailDialog`; `MainActivity.loadHistory` nạp trên executor `histNet` |
+| `GlobalSync`, `SyncManager` | Đồng bộ bảng local từ cấu hình tem Global của Circa (v1.5.0, mục 2h): `GlobalSync.run` là logic thuần (danh mục → cấu hình theo lô 500 id, tất cả hoặc không, test được trên JVM); `SyncManager` (singleton trong `RfidApp`) lo lịch 24 giờ, luồng nền, hủy, tiến độ cho màn chính và Cài đặt |
+| `TagConfigActivity` | Màn Quản lý tem RFID (v1.4.0, mục 2g): nút TEM ở màn chính hoặc "SỬA CẤU HÌNH TEM ›" trong popup; nhận wedge + broadcast như màn chính; executor riêng `net`; `generation` bỏ câu trả lời về muộn; `saveError` giữ dải đỏ khi lưu lỗi; lưu xong gọi `Resolver.tagChanged` |
 | `ScanDetailDialog` | Popup một lần quét: ảnh (chạm để xem ảnh tiếp), tên, quy cách, ID/SKU/QR/lô/HSD/đơn vị, thời điểm + kho lúc quét, cảnh báo (từ v1.2.0 không còn dòng nguồn), Tồn POS, Tồn NW, tồn POS theo SKU → vị trí → lô (tối đa 80 dòng), nút LÀM MỚI (cả POS lẫn NW). Cửa sổ không lấy focus phím (`FLAG_NOT_FOCUSABLE`) nên máy quét wedge vẫn gõ vào màn hình chính; Back do `MainActivity` đóng popup |
 | `StoreActivity` | Chọn kho: `CircaClient.stores` (`/v1/authz/me`), tìm không dấu theo tên/mã POS, lưu id/code/name/client_id; đổi kho thì xóa cache tồn |
-| `CircaClient` | Circa POS API (mục A của `docs/API.md`): `stores`, `qr`, `stock`, `detail`; tách parse khỏi HTTP để test trên JVM; `Auth` thay cho `Settings` để gọi được trên JVM thường; `stockLine` đổi tồn từ đơn vị gốc sang đơn vị dán tem |
+| `CircaClient` | Circa POS API (mục A của `docs/API.md`): `stores`, `qr`, `stock`, `detail`, `history` (v1.3.0), `tagConfig` / `saveTagConfig` / `searchProducts` (v1.4.0; `tagRequest` gọi `X-Circa-App: pos`, bị 403 thì thử `admin`); tách parse khỏi HTTP để test trên JVM; `Auth` thay cho `Settings` để gọi được trên JVM thường; `stockLine` đổi tồn từ đơn vị gốc sang đơn vị dán tem |
 | `NextwavesClient` | Nextwaves public API (mục C của `docs/API.md`): `product` (Circa id → SP NW), `epcStock` (summary + sổ kho lật trang + tra từng EPC khi lệch, ≤ 200 EPC, 4 luồng), retry 429; `warehouseFor` khớp kho Circa → kho NW theo tên; parse tách khỏi HTTP |
 | `ImageLoader` | Tải ảnh https (tối đa 8 MB), giảm mẫu rồi thu về ~720 px, `LruCache` ≤ 8 MB và ≤ 1/8 heap, 2 luồng, không cache đĩa |
 | `Resolver` | Luồng tra (mục 3) chạy trên executor đơn luồng; `fetchExtra` lấy tồn kho (cache 60 s theo kho + SP) + chi tiết (cache phiên, lỗi thì 10 phút hỏi lại); `fetchNw` đếm thẻ NW (cache 60 s theo kho NW + SP, SP NW cache phiên, 404 hỏi lại sau 10 phút); QR cài đặt và đổi khóa/kho xóa các cache này |
@@ -337,7 +599,11 @@ nút `#1F6FC5`, nền `#F3F5F8`; tem thường `#23843A` xanh lá, tem gập `#D
 | `circa_key` | rỗng | khóa Circa POS, gửi `Bearer` tới `CircaClient.BASE_URL` (cố định `https://api.v2.circa.vn`) |
 | `store_id`, `store_code`, `store_name`, `circa_client_id` | rỗng / 1 | kho đang chọn |
 | `nw_key` | rỗng | khóa Nextwaves (v1.2.0), gửi `Bearer` tới `NextwavesClient.BASE_URL` (cố định) |
-| `nw_warehouse_id` | rỗng | UUID kho NW nhập tay; rỗng = khớp theo tên kho Circa (`Settings.nwWarehouseId`) |
+| `nw_warehouse_id` | rỗng | UUID kho NW nhập tay; từ v1.4.0 chỉ dùng khi kho không tự khớp (mục 2f) |
+| `nw_warehouse_found` | rỗng | `storeId`, `warehouseId`, tên (ngăn bằng xuống dòng): kho NW app tự tìm theo tên cho kho Circa đó (v1.4.0) |
+| `sync_auto` | true | tự đồng bộ Global mỗi 24 giờ (v1.5.0, mục 2h); lưu ngay khi chạm, không qua nút LƯU |
+| `sync_at`, `sync_try_at`, `sync_walk_at` | 0 | lần đồng bộ thành công / lần thử / lần đi hết danh mục gần nhất (ms) |
+| `sync_total`, `sync_msg`, `sync_failed` | -1 / rỗng / false | số SP của danh mục ở lần đi gần nhất; tóm tắt hoặc lý do lỗi của lần gần nhất |
 
 `online` từ v1.1.0 điều khiển cả Circa (tra mã + tồn kho) lẫn Buymed, từ v1.2.0 cả Nextwaves.
 
@@ -443,7 +709,7 @@ android-34.jar --min-sdk-version 21 --target-sdk-version 34 --version-code/--ver
 --min-api 21 --lib android-34.jar` (cùng zxing) → gộp `classes.dex` vào APK (giữ nguyên kiểu nén) →
 ký v1+v2 bằng `com.android.apksig.ApkSigner` với `signing/rfidtag-release.jks` (apksig tự căn lề 4
 byte) → `ApkVerifier` + so SHA-256 chứng chỉ + kiểm lề → `aapt2 dump badging`. Script và tool ký
-nằm ngoài repo (scratchpad của phiên); muốn dùng lại thì đưa vào `tools/` (backlog B7).
+từ v1.3.0 nằm trong repo: `tools/build_win.sh` và `tools/ApkSign.java`.
 Kiểm tra compile nhanh không cần aapt2: sinh `R.java` giả từ `res/`, `javac` toàn bộ, quét
 `javap -c` tìm `invokedynamic`.
 
@@ -553,6 +819,19 @@ Chưa có test cho: `Resolver` (phụ thuộc `ScanCache`/`Settings` của Andro
 - A1. Người dùng cài APK lên PDA, cấu hình token, thử: quét wedge/broadcast/camera, tra
   `1101363`, tra mã QR thật online rồi offline lần 2, nhập file dữ liệu. Thu thập: model PDA, phiên
   bản Android, ảnh màn hình lỗi.
+- A0b. Thử 1.3.0 trên PDA (`dist/rfid-tem-check-1.3.0.apk`, cài đè): TÌM ID → 4751 ở kho LUMINA có
+  hiện "Theo lô" và Tồn POS / Tồn NW không; bấm LỊCH SỬ TỒN KHO 30 NGÀY — **ra số liệu hay báo khóa
+  không có quyền** (mục 2e); thử một SP đã hết tồn; quét mã mới khi popup lịch sử đang mở.
+- A0c. Thử 1.4.0 trên PDA (`dist/rfid-tem-check-1.4.0.apk`, cài đè): đổi POS (Tam Viet → Lumina → một
+  kho khác) xem Tồn NW tự chạy và ghi đúng tên kho; popup → DS THẺ (SP nhiều thẻ, ví dụ 2013079 ở
+  Lumina); quét mã mới khi danh sách đang mở. Có thể xóa ô UUID trong Cài đặt, không còn cần.
+- A0d. Thử phần cấu hình tem của 1.4.0 trên PDA (mục 2g): quét 2009922 xem loại tem + đơn vị theo
+  Circa; màn TEM: tìm theo ID / quét QR / tên, lưu Client 1 và Global rồi đối chiếu trang admin. Nếu
+  báo "không có quyền với cấu hình tem RFID": xem khóa có `product_rfid.view / manage / master_manage`.
+- A0e. Thử 1.5.0 trên PDA (`dist/rfid-tem-check-1.5.0.apk`, cài đè; mục 2h): mở app có mạng → header
+  chạy "đồng bộ n%" rồi thành "73.0xx SP · Circa dd/MM" (ghi lại mất bao lâu); Cài đặt → khu đồng bộ ghi
+  kết quả; quét một tem `qr.v2.circa.vn/item/…` và một tem EPC → dòng Parent QR, popup có UID / EPC;
+  quét tem `thuocsi.vn/qr/…` → Parent QR là chính mã đó.
 - A2. Hỏi đội QR/backend: (a) in được `?p=<productId>` vào QR không; (b) giả định "cùng 13 số đầu +
   machineCode = cùng sản phẩm" đúng không; (c) có endpoint nhẹ `code → productId` không.
 
@@ -562,11 +841,11 @@ Chưa có test cho: `Resolver` (phụ thuộc `ScanCache`/`Settings` của Andro
   từ CI, tăng `versionCode`/`versionName` ở **cả** `app/build.gradle` và `build_apk.sh`.
 - B2. Sửa lỗi phát sinh từ A1.
 - B3. Lưu lịch sử quét (SQLite) và xuất CSV (mã, product, tem, thời gian, nguồn) để đối soát.
-- B4. Tìm sản phẩm theo tên (ô tìm kiếm) cho trường hợp tem/QR hỏng.
+- B4. Tìm sản phẩm theo tên (ô tìm kiếm) cho trường hợp tem/QR hỏng. (v1.3.0 mới có tìm theo product ID.)
 - B5. Gom phiên bản về một chỗ (ví dụ `version.properties` dùng chung cho Gradle và script); chuyển
   mật khẩu keystore sang biến môi trường/`keystore.properties` (gitignored).
 - B6. Unit test cho `Resolver` (tách interface cho cache/settings/api).
-- B7. Đưa đường build Windows (mục 7e) vào `tools/` nếu người dùng muốn build không cần CI.
+- B7. ~~Đưa đường build Windows (mục 7e) vào `tools/`~~ — **xong v1.3.0** (`tools/build_win.sh`).
 - B8. Đưa cột `volumes` (quy cách) của file dữ liệu mới vào app để popup có quy cách cả khi offline
   (đổi định dạng TSV thành 5 cột, `ProductStore` đọc được cả 4 và 5 cột).
 

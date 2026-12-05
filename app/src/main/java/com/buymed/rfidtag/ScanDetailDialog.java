@@ -34,21 +34,34 @@ final class ScanDetailDialog {
         /** Fetch stock + details for {@code r} and call {@link #render()} when they arrive. */
         void loadExtra(LookupResult r, boolean force);
 
+        /** Open the 30-day stock history of {@code r}'s product on top of this popup. */
+        void openHistory(LookupResult r);
+
+        /** Open the tag configuration screen on {@code r}'s product. */
+        void editTag(LookupResult r);
+
         /** The popup was closed (button, Back, or a new scan). */
         void popupClosed(LookupResult r);
     }
 
     private static final int MAX_STOCK_ROWS = 80;
+    /** Tag rows drawn in the EPC list; a product with more gets a "… còn n thẻ" line. */
+    private static final int MAX_EPC_ROWS = 300;
 
     private final Activity act;
     private final LookupResult r;
     private final Host host;
     private final Dialog dialog;
     private final View head;
-    private final TextView tag, unit, name, volumes, warn, stockTotal, stockSub, nwTotal, nwSub, linesLabel,
-            imageMsg, imageCount;
+    private final TextView tag, unit, name, volumes, warn, stockTotal, stockSub, nwTotal, nwSub, nwToggle,
+            linesLabel, imageMsg, imageCount;
     private final ImageView image;
-    private final LinearLayout info, stockLines;
+    private final LinearLayout info, stockLines, nwEpcs;
+    private final View nwRow;
+    /** The EPC list under "Tồn NW" is dropped down (kept across refreshes). */
+    private boolean epcsOpen;
+    /** The list the rows in nwEpcs were built from, so render() does not rebuild them each time. */
+    private List<NextwavesClient.Epc> epcsShown;
     private int imageIndex;
     private String shownUrl;
     /** URL being downloaded, so repeated render() calls do not start the same download again. */
@@ -71,6 +84,9 @@ final class ScanDetailDialog {
         stockSub = (TextView) dialog.findViewById(R.id.d_stock_sub);
         nwTotal = (TextView) dialog.findViewById(R.id.d_nw_total);
         nwSub = (TextView) dialog.findViewById(R.id.d_nw_sub);
+        nwToggle = (TextView) dialog.findViewById(R.id.d_nw_toggle);
+        nwRow = dialog.findViewById(R.id.d_nw_row);
+        nwEpcs = (LinearLayout) dialog.findViewById(R.id.d_nw_epcs);
         linesLabel = (TextView) dialog.findViewById(R.id.d_lines_label);
         imageMsg = (TextView) dialog.findViewById(R.id.d_image_msg);
         imageCount = (TextView) dialog.findViewById(R.id.d_image_count);
@@ -95,6 +111,22 @@ final class ScanDetailDialog {
         dialog.findViewById(R.id.d_refresh).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (ScanDetailDialog.this.r.hasProduct()) ScanDetailDialog.this.host.loadExtra(ScanDetailDialog.this.r, true);
+            }
+        });
+        nwToggle.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                epcsOpen = !epcsOpen;
+                renderNw();
+            }
+        });
+        dialog.findViewById(R.id.d_history).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (ScanDetailDialog.this.r.hasProduct()) ScanDetailDialog.this.host.openHistory(ScanDetailDialog.this.r);
+            }
+        });
+        dialog.findViewById(R.id.d_edit_tag).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (ScanDetailDialog.this.r.hasProduct()) ScanDetailDialog.this.host.editTag(ScanDetailDialog.this.r);
             }
         });
         dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
@@ -140,16 +172,37 @@ final class ScanDetailDialog {
         if (r.productId >= 0) row("Product ID", String.valueOf(r.productId), false);
         row("SKU", r.sku, false);
         row("Mã QR", r.code, true);
+        if (r.code != null) {
+            row("Parent QR", r.parentSummary(), r.parentQr != null);
+            NextwavesClient.LabelRun run = r.run;
+            if (run != null && run.found) {
+                // UID and EPC of this label; one row when the tag's QR is the EPC itself.
+                if (run.unitUid != null && run.unitUid.equalsIgnoreCase(run.epc)) {
+                    row("UID = EPC", run.epc, true);
+                } else {
+                    row("UID", run.unitUid, true);
+                    row("EPC", run.unitUid != null && run.epc == null ? "chưa gắn thẻ" : run.epc, run.epc != null);
+                }
+                row("Lần in của Parent QR", NextwavesClient.runLine(run), false);
+            }
+        }
         if (r.code == null && r.input != null && r.productId < 0) row("Đầu vào", r.input, true);
         row("Lô", r.lot, false);
         row("Hạn dùng", r.expiry, false);
         row("Đơn vị trên QR", r.qrUnit, false);
+        if (r.isTag() || r.status == LookupResult.UNCONFIGURED) {
+            row("Loại tem", CircaClient.tagLabel(r.tagType), false);
+        }
         String rfid = r.rfidUnit;
-        CircaClient.Unit cu = r.detail != null ? r.detail.rfidUnit() : null;
+        // With Circa's tag configuration on the result the unit is already Circa's.
+        CircaClient.Unit cu = r.detail != null && (r.tagSource == null || !r.tagSource.startsWith("Circa"))
+                ? r.detail.rfidUnit() : null;
         if (cu != null && (rfid == null || !rfid.equalsIgnoreCase(cu.name))) {
             rfid = (rfid != null ? rfid + " · " : "") + "Circa: " + cu.name;
         }
         row("Đơn vị dán tem", rfid, false);
+        row("Nguồn cấu hình tem", r.tagSource, false);
+        row("Dữ liệu local ghi", r.localTag, false);
         row("Số đăng ký", r.detail != null ? r.detail.registration : null, false);
         row("Quét lúc", new SimpleDateFormat("HH:mm:ss dd/MM/yyyy", Locale.US).format(new Date(r.time)), false);
         row("Kho lúc quét", r.storeLabel != null && !r.storeLabel.isEmpty() ? r.storeLabel : null, false);
@@ -158,6 +211,8 @@ final class ScanDetailDialog {
         warn.setText(w != null ? "⚠ " + w : "");
         warn.setVisibility(w != null ? View.VISIBLE : View.GONE);
 
+        dialog.findViewById(R.id.d_history).setVisibility(r.hasProduct() ? View.VISIBLE : View.GONE);
+        dialog.findViewById(R.id.d_edit_tag).setVisibility(r.hasProduct() ? View.VISIBLE : View.GONE);
         renderStock();
         renderNw();
         renderImage();
@@ -223,8 +278,10 @@ final class ScanDetailDialog {
                 rows++;
                 for (CircaClient.Lot lot : loc.lots) {
                     if (rows >= MAX_STOCK_ROWS) break;
-                    StringBuilder t = new StringBuilder("Lô ").append(lot.lot != null ? lot.lot : "?")
-                            .append(" · ").append(CircaClient.qty(lot.onHand)).append(unitName);
+                    StringBuilder t = new StringBuilder("Lô ")
+                            .append(lot.number != null ? lot.number : lot.lot != null ? lot.lot : "?");
+                    if (lot.expiry != null) t.append(" · HSD ").append(lot.expiry);
+                    t.append(" · ").append(CircaClient.qty(lot.onHand)).append(unitName);
                     if (lot.doc != null) t.append(" · ").append(lot.doc);
                     line(t.toString(), 13.5f, false, dp(16));
                     rows++;
@@ -239,13 +296,15 @@ final class ScanDetailDialog {
     private void renderNw() {
         nwSub.setTextColor(0xFF6B7280);
         if (!r.hasProduct()) {
-            nwTotal.setVisibility(View.GONE);
+            nwRow.setVisibility(View.GONE);
             nwSub.setVisibility(View.GONE);
+            renderEpcs(null);
             return;
         }
-        nwTotal.setVisibility(View.VISIBLE);
+        nwRow.setVisibility(View.VISIBLE);
         nwSub.setVisibility(View.VISIBLE);
         NextwavesClient.EpcStock s = r.nw;
+        renderEpcs(s);
         if (s == null) {
             nwTotal.setText("Tồn NW: " + (r.nwLoading ? "đang đếm thẻ…" : r.nwSetup ? "chưa cấu hình" : "chưa có số liệu"));
             nwSub.setText(r.nwError != null ? r.nwError : "");
@@ -254,7 +313,8 @@ final class ScanDetailDialog {
         }
         nwTotal.setText("Tồn NW: " + NextwavesClient.line(s));
         String unitName = s.baseUnit != null ? " " + s.baseUnit : "";
-        StringBuilder sub = new StringBuilder("Nextwaves ").append(NextwavesClient.warehouseLabel(s.warehouseId))
+        StringBuilder sub = new StringBuilder("Nextwaves ")
+                .append(s.warehouseName != null ? s.warehouseName : NextwavesClient.warehouseLabel(s.warehouseId))
                 .append(" · cập nhật ").append(DateFmt.time(s.fetchedAt));
         if (s.found) {
             if (s.consistent) {
@@ -269,6 +329,47 @@ final class ScanDetailDialog {
         if (r.nwLoading) sub.append(" · đang làm mới…");
         if (r.nwError != null) sub.append("\nLàm mới lỗi: ").append(r.nwError);
         nwSub.setText(sub);
+    }
+
+    /** The "DS THẺ" button and, when dropped down, one row per tag in stock: "1.  EPC · 3 cái". */
+    private void renderEpcs(NextwavesClient.EpcStock s) {
+        List<NextwavesClient.Epc> list = s != null ? s.epcs : null;
+        if (list == null || list.isEmpty()) {
+            nwToggle.setVisibility(View.GONE);
+            nwEpcs.setVisibility(View.GONE);
+            nwEpcs.removeAllViews();
+            epcsShown = null;
+            return;
+        }
+        nwToggle.setVisibility(View.VISIBLE);
+        nwToggle.setText(epcsOpen ? "ẨN THẺ ▴" : "DS THẺ ▾");
+        nwEpcs.setVisibility(epcsOpen ? View.VISIBLE : View.GONE);
+        if (!epcsOpen || list == epcsShown) return;
+        epcsShown = list;
+        nwEpcs.removeAllViews();
+        String unitName = s.baseUnit != null ? " " + s.baseUnit : "";
+        int shown = Math.min(list.size(), MAX_EPC_ROWS);
+        for (int i = 0; i < shown; i++) {
+            NextwavesClient.Epc e = list.get(i);
+            SpannableStringBuilder b = new SpannableStringBuilder((i + 1) + ".  ");
+            int start = b.length();
+            b.append(e.epc);
+            b.setSpan(new TypefaceSpan("monospace"), start, b.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            b.append(" · ").append(CircaClient.qty(e.quantity)).append(unitName);
+            nwEpcs.addView(epcRow(b, 0xFF374151));
+        }
+        if (list.size() > shown) {
+            nwEpcs.addView(epcRow("… còn " + (list.size() - shown) + " thẻ nữa", 0xFF6B7280));
+        }
+    }
+
+    private TextView epcRow(CharSequence text, int color) {
+        TextView t = new TextView(act);
+        t.setText(text);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        t.setTextColor(color);
+        t.setPadding(0, dp(3), 0, dp(3));
+        return t;
     }
 
     private void line(String text, float sp, boolean bold, int indentPx) {

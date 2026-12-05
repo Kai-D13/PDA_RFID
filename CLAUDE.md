@@ -35,6 +35,9 @@ những gì đã/chưa kiểm chứng và backlog. Tóm tắt API ở `docs/API.
 # Build APK không cần Android SDK (Linux/WSL; apt: openjdk-17-jdk aapt zipalign dalvik-exchange apksigner)
 ./build_apk.sh                       # -> dist/rfid-tem-check-<version>.apk
 
+# Build trên Windows (Git Bash) không cần SDK/Gradle, dùng tool trong .build-cache/ (HANDOFF mục 7e)
+tools/build_win.sh                   # test + APK ký khóa release;  `tools/build_win.sh test` = chỉ test
+
 # Build bằng Gradle (cần Android SDK 34 + JDK 17). Đã chạy được trên GitHub Actions
 # (.github/workflows/build.yml, mỗi push/PR vào main); chưa thử trên Windows / Android Studio
 ./gradlew assembleRelease            # Windows: .\gradlew.bat assembleRelease

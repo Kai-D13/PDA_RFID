@@ -23,7 +23,7 @@ khóa API thật. Không có tài liệu chính thức; các điểm "lạ" dư�
 Khóa sai/hết hạn → HTTP 401 `{"success":false,"errors":[{"code":"invalid_token","message":"Token sai",…}]}`.
 Envelope chung: `{"success":true,"data":…}` hoặc `{"success":false,"errors":[{code,message,status}]}`.
 
-## Endpoint app dùng (tất cả là GET, chỉ đọc)
+## Endpoint app dùng (chỉ đọc, trừ lưu cấu hình tem ở mục dưới; GET, riêng lịch sử tồn kho là POST)
 
 | Mục đích | Endpoint | App đọc |
 |---|---|---|
@@ -31,9 +31,67 @@ Envelope chung: `{"success":true,"data":…}` hoặc `{"success":false,"errors":
 | Mã QR → sản phẩm | `/v1/pos/{storeId}/qr/{code}` | `product_id, product_name, sku, lot, expired_date, unit_name, image_urls[]` (~100–300 ms) |
 | Tồn kho 1 sản phẩm | `/v1/inventory/admin/stock/search?query=pos_id={storeId},product_ids={id},include_negative_qty=true,&limit=50&page=1` | `list[] {sku, product_id, base_unit, on_hand_qty, available_qty, items[] {location_code, location_name, on_hand_qty, details[] {lot_date, on_hand_qty, available_qty, doc_code}}}` |
 | Chi tiết sản phẩm | `/v1/pos/{storeId}/product/{id}` | `name, volumes, registration_number, image_urls[], retail_units[] {unit, convert_rate, base_unit, is_rfid_unit}` |
+| Lịch sử tồn kho 1 sản phẩm (v1.3.0) | `POST /v1/inventory/history`, body `{"pos_id":"{storeId}","product_id":4751,"seller_code":"CIRCA"}` | `allocations[] {created_at, type, quantity_change_direction, base_quantity, lot_date, sku_code, ref_number, location{name}, simple_location_detail{doc_code}}` |
 
 `code` là phần mã sau dấu `/` cuối của QR (`1764138802830C35`), app URL-encode trước khi gọi.
 Tham số `query` app URL-encode cả cụm (`pos_id%3D…%2Cproduct_ids%3D…`); server nhận như bản không encode.
+
+### Lịch sử tồn kho (`/v1/inventory/history`, từ capture POS web 22/11/2026)
+
+- Trả **toàn bộ** giao dịch của sản phẩm trong kho từ trước tới nay (SP 4751: 45 dòng, 96 KB, ~2 KB
+  mỗi dòng), mới nhất trước. **Không có lọc ngày / phân trang** — POS web cũng tải hết rồi lọc ở trình
+  duyệt. App lọc 30 ngày ở máy (`CircaClient.historyView`) và từ chối thân trả lời > 8 MB.
+- `seller_code` có trong body của POS web; app lấy từ `seller_code` của từng SKU trong kết quả
+  `stock/search` (thiếu thì lấy phần trước dấu `.` của mã SKU, ví dụ `CIRCA.NUL-XYZ-001` → `CIRCA`).
+- `quantity_change_direction`: `INCREASE` / `DECREASE` (POS web coi giá trị khác là "không đổi");
+  số lượng `base_quantity` theo đơn vị gốc.
+- `type` đã thấy: `PURCHASE_ORDER` (nhận hàng PO vào Kho Inbound), `COMPLETED_PURCHASE_ORDER` (rời
+  Inbound) + `COMPLETED_PUT` (lên kệ) — một cặp cùng `ref_number` PUT…; `TRANSFER_IN` /
+  `COMPLETED_TRANSFER_IN`; `TRANSFER_OUT`; `SALE_ORDERED`; `TRANSFER_LOCATION_OUT` / `_IN`.
+  Các bước trong nội bộ kho (`COMPLETED_*`, `TRANSFER_LOCATION_*`) cộng lại bằng 0; **tổng có dấu của
+  toàn bộ lịch sử = tồn hiện tại** (4751: nhập 190 − xuất 161 = 29, khớp `on_hand_qty`).
+- `lot_date` = `<số lô>-<ddMMyy>`: `429457-080930` ↔ `location_detail.expired_date`
+  `2030-09-07T17:00:00Z` (= 08/09/2030 giờ VN); đúng với cả 6 lô của 4751. App tách HSD từ đuôi này
+  (`CircaClient.splitLot`), dùng cho cả danh sách lô của tồn kho (API tồn kho không trả HSD).
+- Thời gian dạng `2026-11-11T07:49:22.833965Z` (UTC, 6 chữ số phần giây).
+- **Chưa kiểm chứng:** khóa `ck_u_…` có gọi được endpoint này không. POS web gọi bằng JWT phiên đăng
+  nhập (`Bearer eyJ…`); token trong capture đã hết hạn khi thử (401) nên chưa gọi thật được từ JVM.
+  Với token hết hạn endpoint này trả 401 không kèm `errors[].code` (tồn kho trả `invalid_token`).
+
+### Cấu hình tem RFID (v1.4.0; từ capture trang admin `quan-ly-product-tag` 24/11/2026)
+
+Đã gọi thật bằng khóa `ck_u_` có quyền (24/11/2026, đọc + lưu rồi trả lại, `X-Circa-App: pos` là đủ). Capture dùng JWT phiên đăng nhập, `X-Circa-App: admin`,
+`X-Client-Id: 1`. Quyền: `product_rfid.view`; lưu Client cần `product_rfid.manage`, lưu Global cần
+`product_rfid.master_manage` (trang admin chỉ cho Global khi `client_id` = 1).
+
+| Việc | Endpoint | Body |
+|---|---|---|
+| Đọc Global | `POST /v1/product/admin/rfid-tag-types/list` | `{"product_ids":[2009922]}` (trang admin gửi 20 id một lần) |
+| Đọc Client | `POST /v1/product/admin/client-rfid-tag-types/list` | như trên |
+| Lưu Global | `PUT /v1/product/admin/{id}/rfid-tag-type` | `{"product_id":2009922,"type_tag":"temthuong","rfid_unit_code":"box","rfid_unit_name":"hộp"}` |
+| Lưu Client | `PUT /v1/product/admin/{id}/client-rfid-tag-type` | `{"product_id":2009922,"type_tag":"temthuong","rfid_unit_id":"<id đơn vị>"}` |
+| Tìm SP | `GET /v1/product?page=1&limit=20&query=order-product-id=asc,name_or_id=2009922` | `data.products[] {product_id, name, volumes, …}` |
+
+Phản hồi list: `data.items[]`, PUT: `data` là một item sau khi lưu: `{product_id, type_tag
+("temthuong" / "temgap" / ""), configured, rfid_unit_code, rfid_unit_name, rfid_config_scope ("GLOBAL" /
+"CUSTOMER"), retail_units[], rfid_unit_options[]}`. Danh sách đơn vị nằm ở `rfid_unit_options` (Global)
+hoặc `retail_units` (Client); mỗi đơn vị `{id, unit, convert_rate, base_unit, master_unit_code, code,
+status, is_rfid_unit}`. Global gửi `rfid_unit_code` = `master_unit_code` (không có thì `code`) và
+`rfid_unit_name` = `unit`; Client gửi `rfid_unit_id` = `id`. Id đơn vị của Global và Client khác nhau.
+
+### Đồng bộ cấu hình tem Global (v1.5.0; đã gọi thật bằng khóa `ck_u_` 01/12/2026)
+
+`POST /v1/product/admin/rfid-tag-types/list` **không có phân trang**: chỉ trả đúng các `product_ids`
+được gửi (body `{}` hay `page`/`limit` → `items` rỗng). Gửi được nhiều id một lần: 1.000 id → 0,6 s,
+2,4 MB JSON (105 KB gzip); 5.000 id → 2 s, 11,7 MB. App gửi **500 id / lần**. Id Circa không có thì
+bị bỏ qua, không lỗi. Trang admin lấy id từ `GET /v1/product?page=&limit=` (tối đa 1.000 / trang,
+~21 MB JSON / 1.000 SP, cần `X-Store-Id`) — quá nặng cho PDA.
+
+Danh mục nhẹ để lấy id + tên: `GET /v1/product/products?limit=100[&include_total=true][&cursor=…]`
+(quyền `product.view`, không cần `X-Store-Id`): `data {items[] {product_id, name, status,
+master_status, base_unit_name, unit_names[], …}, next_cursor, total}`; ~48 KB JSON (8 KB gzip) / 100
+SP, xếp theo `product_id` tăng dần, `limit` tối đa 100, trang cuối không có `next_cursor`. 01/12/2026:
+`total` = 73.077 (731 trang; API `/v1/product` báo 73.081).
 
 ## Điểm bất thường (đã kiểm chứng 15/11/2026)
 
@@ -200,10 +258,16 @@ không đưa lên GitHub); QR cài đặt / màn Cài đặt có thể đè bằ
 
 ## Kho
 
-Kho NW là UUID riêng, không có trong dữ liệu Circa. App ghép theo **tên kho Circa** đang chọn
-(`NextwavesClient.warehouseFor`): có chữ `LUMINA` → Lumina `3f7bd541-7370-4ce0-9048-231cf061e91a`,
-`FLORITA` → Florita `eb5e2b4f-6f92-413b-90ef-6be1730b94c0`. Kho khác: nhập UUID trong Cài đặt
-(`nw_warehouse_id`) hoặc QR cài đặt (`nwWarehouseId`), hoặc thêm vào `warehouseFor`.
+Kho NW là UUID riêng, không có trong dữ liệu Circa. Từ v1.4.0 app tìm theo thứ tự: bảng có sẵn
+`NextwavesClient.WAREHOUSES` theo **mã POS** Circa (25 kho, ví dụ `POS0012` → Lumina
+`3f7bd541-7370-4ce0-9048-231cf061e91a`, `POS0068` → Florita `eb5e2b4f-6f92-413b-90ef-6be1730b94c0`) →
+bảng theo **tên kho** (trùng cả tên, bỏ dấu) → hỏi NW rồi khớp tên → UUID nhập tay trong Cài đặt
+(`nw_warehouse_id`) / QR cài đặt (`nwWarehouseId`).
+
+`GET /warehouses` (khóa public gọi được, đã thử 24/11/2026): mảng trần
+`[{id, name, code, locationType, closedAt, buymedCustomerId, …}]`. `name` trùng tên kho Circa
+("CIRCA TAM VIET"); `code` là mã khách Buymed (`408426`), **không phải** mã POS, riêng Florita là
+`POS0068`. Có một dòng `locationType: "transit"` ("In transit") — app bỏ dòng này và kho có `closedAt`.
 
 ## Đếm số thẻ EPC còn tồn (NW không có endpoint public trả thẳng con số này)
 
@@ -226,6 +290,42 @@ app ghi "(chưa khớp NW)").
 - `/tags?productId=…` bỏ qua bộ lọc; `/stock/rfid/…`, `/stock/epc-breakdown/…` chỉ nhận token người
   dùng, không nhận khóa public.
 - Gọi dồn → 429; app thử lại sau 1 s, 2 s, 3 s… tối đa 6 lần. Timeout mỗi call: kết nối 8 s, đọc 20 s.
+
+Danh sách thẻ (v1.4.0, nút DS THẺ trong popup): chính các EPC có số dư > 0 ở bước 3 kèm số dư, hoặc
+các thẻ `active` của bước 4 kèm `baseQuantity`. Phản hồi bước 4 đầy đủ (24/11/2026): `{epc, found,
+status, unitUid, productId, sku, circaProductId, unit, unitConversionId, unitRatio, baseUnit,
+baseQuantity, packed, lot, expiry, warehouseId}`; ở mẫu thử `unitUid` trùng `epc`, `lot`/`expiry` null.
+Dòng sổ kho còn có `ledgerNumber, actionType, actionReference, reason, occurredAt` (chưa dùng).
+
+## Parent QR của một tem (v1.5.0; đã gọi thật 01/12/2026)
+
+Tài liệu đầy đủ của NW: `https://api-circa.nextwaves.app/api/public-docs` (OpenAPI ở
+`/api/public-docs-json`, ~230 operation; app chỉ dùng các GET ghi trong file này).
+
+`GET /printing/labels/generations/{code}` — `code` là mã trần hoặc cả URL (mã hóa URL), của tem con,
+của QR cha, hoặc chính EPC:
+
+```json
+{"code":"1794363702000C11","source":"tags","parentQr":"1792663313190C187","state":"tagged",
+ "expectedCount":12,"mintedCount":12,"summary":{"total":12,"mapped":12,"unmapped":0},
+ "children":[{"unitUid":"1794363702000C11","mapped":true,"epc":"E280691500005029AFE121CF",
+              "tagStatus":"active","productId":"<uuid NW>","warehouseId":"<uuid kho NW>"}, …]}
+```
+
+- `parentQr` = mã QR gốc mà cả lần in được tạo ra từ đó; UID là mối nối duy nhất giữa lần in và thẻ.
+- Tem con: phần tử `children` có `unitUid` (hoặc `epc`) trùng mã quét cho biết EPC đang gắn; `mapped`
+  false / `epc` null = tem đã in nhưng chưa nhập kho.
+- Tem RFID in sẵn (QR chính là EPC 24 ký tự hex, ví dụ `B51A217125B970000000266B`): `unitUid` = `epc`,
+  `parentQr` là mã QR Buymed dùng lúc ghi nhận (`1796096258159B924`).
+- 404 `CIRCA_LABEL_GENERATION_NOT_FOUND`: NW không có lần in nào cho mã (cả mã bịa lẫn mã thuocsi chưa
+  dán tem RFID). App hiện "chưa có trên Nextwaves".
+- Không dùng: `/integrations/circa/scan/qr?code=` trả 400 `CIRCA_QR_INVALID` với mọi mã đã thử;
+  `/tags/{epc}/uid` và `/integrations/circa/epcs/{epc}` chỉ đổi EPC ↔ UID, không có QR cha;
+  `/printing/labels/resolve?code=` trả sản phẩm của tem nhưng `originalQr` chỉ lặp lại mã quét.
+
+Hai API ghi nhận tem của Buymed (`POST /api/v1/circa/rfid-qr/check` với `isStrictUnit`, và `POST
+/api/v1/circa/rfid-epc/mapping` gửi `parentQrCode` + N EPC) là nơi tạo ra quan hệ này; app **không**
+gọi API mapping (ghi dữ liệu).
 
 Hiển thị: "Tồn NW: 31 thẻ · 93 cái" (đơn vị = `baseUnitOfMeasure`). Cache 60 s theo (kho NW, sản
 phẩm) như Tồn POS; sản phẩm 404 thì 10 phút sau mới hỏi lại; LÀM MỚI bỏ qua cache.

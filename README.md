@@ -1,10 +1,19 @@
 # RFID Tem Check (Android / PDA)
 
-Chọn kho Circa → quét mã QR Buymed → ra ngay loại tem RFID (**TEM THƯỜNG** / **TEM GẬP**) của sản
-phẩm, tra trong dữ liệu local đóng gói sẵn trong app (72.394 sản phẩm từ
-`loai_tem_rfid_global_san_pham.xlsx`, 15/11/2026), kèm tên, product ID, mã QR, lô/HSD, SKU,
-**Tồn POS** (Circa POS, kho đang chọn) và **Tồn NW** (số thẻ EPC còn tồn trên Nextwaves). Chạm vào
-kết quả hoặc một dòng lịch sử để xem **ảnh sản phẩm** và tồn theo vị trí / lô.
+Chọn kho Circa → quét mã QR Buymed → ra ngay loại tem RFID (**TEM THƯỜNG** / **TEM GẬP**) và đơn vị
+dán tem của sản phẩm, kèm tên, product ID, mã QR, lô/HSD, SKU, **Tồn POS** (Circa POS, kho đang
+chọn) và **Tồn NW** (số thẻ EPC còn tồn trên Nextwaves). Chạm vào kết quả hoặc một dòng lịch sử để
+xem **ảnh sản phẩm** và tồn theo vị trí / lô.
+
+Từ 1.4.0 loại tem + đơn vị dán tem đọc **trực tiếp từ Circa** (cấu hình Client, chưa có thì Global);
+dữ liệu local là dự phòng khi mất mạng / không có khóa. Từ 1.5.0 dữ liệu local **tự đồng bộ từ cấu
+hình Global của Circa mỗi 24 giờ** (chạy nền; Cài đặt có nút "Đồng bộ từ Circa ngay"), không cần nhập
+file nữa; bảng đóng gói sẵn trong APK (72.394 sản phẩm, 15/11/2026) chỉ dùng tới lần đồng bộ đầu tiên.
+Khi quét còn hiện **Parent QR** — mã QR gốc của tem, dùng để map UID với EPC (tra trên Nextwaves; mã
+`thuocsi.vn/qr/…` tự là Parent QR). Ngoài quét còn có: **TÌM ID** (tra theo product
+ID, tồn theo từng lô), **lịch sử tồn kho 30 ngày**, danh sách thẻ EPC đang tồn, và màn **Quản lý tem
+RFID** (nút TEM) để sửa loại tem + đơn vị RFID trên Circa ngay tại PDA (khóa Circa cần quyền
+`product_rfid.manage`).
 
 Khóa Circa (`ck_u_…`) không có trong APK: nạp vào PDA bằng QR cài đặt tạo từ `tools/config_qr.html`
 (chạy offline) hoặc nhập ở màn Cài đặt. Khóa Nextwaves được nhúng lúc build từ file local
@@ -36,10 +45,14 @@ sản phẩm nào. App giảm số lần gọi API theo thứ tự sau (cách nh
    cùng machineCode (ví dụ `1757563200000MC011/012/013` trong tài liệu API), nên biết một mã là suy ra
    được cả lô. Đây là giả định, cần xác nhận với đội QR trước khi bật.
 4. **Hỏi Circa POS** (`/v1/pos/{kho}/qr/{mã}`, ~0,1–0,3 s, cần khóa API Circa + đã chọn kho) → ra
-   product_id, SKU, lô, HSD → lưu cache → lần sau offline. Loại tem vẫn lấy từ dữ liệu local.
+   product_id, SKU, lô, HSD → lưu cache → lần sau offline.
 5. **Dự phòng: API check Buymed** (chỉ khi Circa không tra được và có token Buymed) → lưu cache.
    Khi dùng đường này, app hiển thị `rfidTagType` của API Buymed (vì cấu hình theo từng customer)
    và cảnh báo nếu dữ liệu local ghi khác.
+
+Biết product_id rồi, **loại tem + đơn vị dán tem** đọc từ Circa (cache 10 phút theo sản phẩm, timeout
+ngắn); không đọc được (tắt online, mất mạng, khóa không có quyền, Circa chưa cấu hình) thì dùng dữ
+liệu local.
 
 **Tồn kho** luôn là số liệu sống nên được hỏi Circa sau khi đã hiện loại tem (không làm chậm việc
 quét); quét liên tiếp nhiều thùng cùng sản phẩm trong 60 giây thì dùng lại kết quả vừa hỏi.
@@ -57,13 +70,14 @@ quét); quét liên tiếp nhiều thùng cùng sản phẩm trong 60 giây thì
 
 ## 2. Cài lên PDA
 
-**Cách 1 — copy file:** chép `rfid-tem-check-1.2.0.apk` vào PDA (USB / Drive / Zalo), mở file, cho
-phép "Cài ứng dụng không rõ nguồn gốc" khi máy hỏi.
+**Cách 1 — copy file:** chép `rfid-tem-check-<phiên bản>.apk` (hiện là 1.5.0) vào thư mục `Download`
+của PDA qua USB, mở file bằng ứng dụng Tệp, cho phép "Cài ứng dụng không rõ nguồn gốc" khi máy hỏi.
+APK có khóa Nextwaves nên đừng gửi qua kênh công khai.
 
 **Cách 2 — adb:**
 
 ```bash
-adb install -r dist/rfid-tem-check-1.2.0.apk
+adb install -r dist/rfid-tem-check-1.5.0.apk
 ```
 
 Cập nhật bản mới: cài đè, giữ nguyên dữ liệu và cài đặt (vì cùng khóa ký `signing/rfidtag-release.jks`
@@ -106,13 +120,26 @@ người tạo); nếu có tài khoản dịch vụ thì nên đổi sang.
 
 ### Màn hình quét
 
+* Hàng quét: ô nhập + **TÌM ID** (bàn phím số, tra theo product ID) + **ABC** (bàn phím chữ) +
+  **TEM** (mở màn Quản lý tem RFID).
 * Thẻ màu: **TEM THƯỜNG** (xanh lá) / **TEM GẬP** (cam) + *Dán tem trên: HỘP*.
-* Khung trắng bên dưới: tên, product ID, lô, HSD, mã QR, **Tồn kho: 3.312 viên = 3 hộp** (đổi theo
-  đơn vị dán tem), nguồn tra cứu, cảnh báo. Chạm vào để mở popup.
+* Khung trắng bên dưới: tên, ID · QR, Parent QR, Lô · HSD, SKU, **Tồn POS: 3.312 viên = 3 hộp** (đổi theo đơn
+  vị dán tem), **Tồn NW: 31 thẻ**, cảnh báo. Tra theo product ID thì có thêm khối **Theo lô** (lô ·
+  HSD · SKU · vị trí · số lượng). Chạm vào để mở popup.
+* Nút **LỊCH SỬ TỒN KHO 30 NGÀY**: tồn đầu kỳ, nhập, xuất, tồn hiện tại và từng giao dịch.
 * Lịch sử (200 lần quét gần nhất, mất khi thoát app): chạm một dòng để mở lại popup của lần quét đó.
 * Popup: ảnh sản phẩm (chạm để xem ảnh tiếp theo), quy cách, SKU, lô/HSD, đơn vị trên QR, đơn vị dán
-  tem, thời điểm và kho lúc quét, tồn kho theo vị trí và lô (nút **LÀM MỚI**). Đang mở popup mà quét
-  mã mới thì popup tự đóng và tra mã mới.
+  tem và nguồn cấu hình tem, thời điểm và kho lúc quét, Tồn POS theo vị trí và lô, Tồn NW kèm **DS
+  THẺ** (danh sách EPC đang tồn), các nút **LỊCH SỬ**, **LÀM MỚI**, **SỬA CẤU HÌNH TEM ›**. Đang mở
+  popup mà quét mã mới thì popup tự đóng và tra mã mới.
+
+### Màn Quản lý tem RFID (nút TEM)
+
+Bản PDA của trang `quan-ly-product-tag` trên Circa admin. Quét QR trên thùng / hộp, hoặc bấm ABC để
+nhập product ID hay tên sản phẩm → chọn **Tem thường / Tem gập** và **đơn vị RFID** → **LƯU**. Phạm
+vi **CLIENT n** (chỉ chuỗi của khóa) hoặc **GLOBAL** (mặc định cho mọi chuỗi; chỉ hiện với Client 1,
+hỏi lại trước khi lưu). Lưu lỗi thì dải đỏ ghi mã HTTP và lý do; 403 nghĩa là khóa Circa trên máy
+không có quyền `product_rfid.manage` / `master_manage`.
 
 ### Máy quét của PDA
 
@@ -121,8 +148,8 @@ người tạo); nếu có tài khoản dịch vụ thì nên đổi sang.
 * **Kiểu broadcast:** app tự nhận các action phổ biến của Urovo, iData, Newland, Chainway, Honeywell.
   Với Zebra DataWedge: tạo profile cho app, bật *Intent output*, action `com.buymed.rfidtag.SCAN`,
   delivery *Broadcast intent*. Máy khác: nhập action / tên extra vào Cài đặt.
-* **Camera:** nút `CAM`, dùng cho máy không có đầu quét.
-* Nút `ABC` bật bàn phím ảo để gõ product_id bằng tay.
+* **Camera:** nút `CAM` đã bỏ từ 1.2.0 (mã quét camera vẫn còn trong app, chưa có nút mở).
+* Nút `ABC` bật bàn phím ảo; `TÌM ID` bật bàn phím số để gõ product_id.
 
 Âm báo: tem thường = 1 bíp, tem gập = 2 bíp, lỗi/không có dữ liệu = âm dài + rung.
 
@@ -185,10 +212,18 @@ sudo apt-get install -y openjdk-17-jdk aapt zipalign dalvik-exchange apksigner
 ./build_apk.sh
 ```
 
-Test logic (parse QR, đọc Excel, đọc phản hồi API):
+**Windows (Git Bash), không cần Android SDK / Gradle** — cách đang dùng để build các bản từ 1.1.0;
+cần các tool đã dựng sẵn trong `.build-cache/` (xem `docs/HANDOFF.md` mục 7e) và khóa ký trong `signing/`:
 
 ```bash
-./gradlew test -Prfid.xlsx=/duong/dan/rfid_client_san_pham.xlsx
+tools/build_win.sh        # test + APK ký khóa release -> dist/
+tools/build_win.sh test   # chỉ biên dịch + test
+```
+
+Test logic (parse QR, đọc Excel, đọc phản hồi API Circa / Nextwaves, lịch sử tồn kho, cấu hình tem):
+
+```bash
+./gradlew test -Prfid.xlsx=/duong/dan/loai_tem_rfid_global_san_pham.xlsx
 ```
 
 ---
@@ -198,10 +233,13 @@ Test logic (parse QR, đọc Excel, đọc phản hồi API):
 ```
 app/src/main/java/com/buymed/rfidtag/
   MainActivity.java       màn hình quét: nhận wedge / broadcast / camera, hiển thị, lịch sử
-  ScanDetailDialog.java   popup chi tiết một lần quét: ảnh, thông tin, tồn kho theo vị trí/lô
+  ScanDetailDialog.java   popup chi tiết một lần quét: ảnh, thông tin, Tồn POS theo vị trí/lô, Tồn NW + DS thẻ
+  StockHistoryDialog.java popup lịch sử tồn kho 30 ngày
+  TagConfigActivity.java  màn Quản lý tem RFID: sửa loại tem + đơn vị RFID trên Circa (Client / Global)
   StoreActivity.java      chọn kho Circa
-  Resolver.java           luồng tra: product_id → cache mã → cache lô → Circa → Buymed; tồn kho
-  CircaClient.java        Circa POS API: kho, mã QR → sản phẩm, tồn kho, chi tiết sản phẩm
+  Resolver.java           luồng tra: product_id → cache mã → cache lô → Circa → Buymed; cấu hình tem, tồn kho
+  CircaClient.java        Circa API: kho, mã QR → sản phẩm, tồn kho, chi tiết, lịch sử tồn, cấu hình tem RFID
+  NextwavesClient.java    Nextwaves API: bảng kho POS → NW, đếm thẻ EPC còn tồn theo sổ kho
   ImageLoader.java        tải ảnh sản phẩm (thu nhỏ, cache RAM)
   QrParser.java           tách mã QR / product_id từ nội dung quét
   ProductRepository.java  bảng product → tem trong RAM (asset hoặc file đã nhập)
@@ -215,7 +253,8 @@ app/src/main/java/com/buymed/rfidtag/
 app/src/main/assets/products.dat   dữ liệu đóng gói sẵn (gzip TSV)
 tools/xlsx_to_tsv.py               chuyển Excel → dữ liệu app
 tools/config_qr.html               tạo QR cài đặt (khóa Circa / token Buymed), chạy offline
-build_apk.sh                       build APK không cần Android SDK
+build_apk.sh                       build APK không cần Android SDK (Linux/WSL)
+tools/build_win.sh, ApkSign.java   build + ký APK trên Windows (Git Bash)
 ```
 
 Viết bằng Java thuần, không dùng AndroidX, chỉ phụ thuộc `com.google.zxing:core`, nên chạy được

@@ -9,6 +9,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
+import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.TextView;
@@ -22,8 +23,9 @@ public class SettingsActivity extends Activity {
 
     private RfidApp app;
     private EditText baseUrl, token, customerId, scanAction, scanExtra, circaKey, nwKey, nwWarehouse;
-    private CheckBox online, batch, sound, vibrate;
-    private TextView dataStatus, storeStatus, nwStatus;
+    private CheckBox online, batch, sound, vibrate, syncAuto;
+    private TextView dataStatus, storeStatus, nwStatus, syncStatus;
+    private Button syncNow;
     private Handler ui;
 
     @Override
@@ -43,6 +45,35 @@ public class SettingsActivity extends Activity {
         sound = (CheckBox) findViewById(R.id.s_sound);
         vibrate = (CheckBox) findViewById(R.id.s_vibrate);
         dataStatus = (TextView) findViewById(R.id.s_data_status);
+        syncStatus = (TextView) findViewById(R.id.s_sync_status);
+        syncNow = (Button) findViewById(R.id.s_sync_now);
+        syncAuto = (CheckBox) findViewById(R.id.s_sync_auto);
+        syncAuto.setChecked(app.settings().syncAuto());
+        // Takes effect at once, like the button below it: neither waits for the save button.
+        syncAuto.setOnCheckedChangeListener(new android.widget.CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(android.widget.CompoundButton b, boolean on) {
+                app.settings().setSyncAuto(on);
+                refreshSync();
+            }
+        });
+        syncNow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                SyncManager sync = app.sync();
+                if (sync.running()) {
+                    sync.cancel();
+                    return;
+                }
+                // The key in the form may not be saved yet; the sync uses the saved one.
+                if (!persist()) return;
+                String why = sync.blocker();
+                if (why != null) {
+                    toast("Chưa đồng bộ được: " + why);
+                } else {
+                    sync.start();
+                }
+                refreshSync();
+            }
+        });
         storeStatus = (TextView) findViewById(R.id.s_store_status);
         circaKey = (EditText) findViewById(R.id.s_circa_key);
         nwKey = (EditText) findViewById(R.id.s_nw_key);
@@ -93,9 +124,31 @@ public class SettingsActivity extends Activity {
         refreshStatus();
     }
 
+    private final Runnable syncListener = new Runnable() {
+        @Override public void run() {
+            refreshSync();
+            // A finished sync swapped the table: the product count above changed too.
+            if (!app.sync().running()) refreshStatus();
+        }
+    };
+
+    private void refreshSync() {
+        SyncManager sync = app.sync();
+        syncStatus.setText(sync.statusText());
+        syncNow.setText(sync.running() ? "Dừng đồng bộ" : "Đồng bộ từ Circa ngay");
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        app.sync().removeListener(syncListener);
+    }
+
     @Override
     protected void onResume() {
         super.onResume();
+        app.sync().addListener(syncListener);
+        refreshSync();
         String store = app.settings().storeLabel();
         storeStatus.setText(store.isEmpty() ? "Kho: chưa chọn" : "Kho: " + store);
         refreshNwStatus();
@@ -107,11 +160,14 @@ public class SettingsActivity extends Activity {
         String key = !s.nwKeyOverride().isEmpty() ? "Khóa Nextwaves: đã nhập / quét QR"
                 : Settings.hasBuiltinNwKey() ? "Khóa Nextwaves: có sẵn trong app (để trống ô trên)"
                 : "Khóa Nextwaves: chưa có";
-        String wh = s.nwWarehouseId();
-        String how = s.nwWarehouseOverride().isEmpty() ? "tự khớp theo tên kho" : "nhập tay";
-        nwStatus.setText(key + "\n" + (wh.isEmpty()
-                ? "Kho Nextwaves: chưa có cho kho Circa đang chọn"
-                : "Kho Nextwaves: " + NextwavesClient.warehouseLabel(wh) + " (" + how + ")"));
+        int src = s.nwWarehouseSource();
+        String how = src == Settings.NW_WH_BY_CODE ? "tự khớp theo mã POS"
+                : src == Settings.NW_WH_BY_NAME ? "tự khớp theo tên kho"
+                : src == Settings.NW_WH_FOUND ? "tự tìm trên Nextwaves theo tên kho"
+                : "UUID nhập tay";
+        nwStatus.setText(key + "\n" + (src == Settings.NW_WH_NONE
+                ? "Kho Nextwaves: chưa nối — app tự tìm theo tên kho Circa ở lần tra đầu tiên"
+                : "Kho Nextwaves: " + s.nwWarehouseLabel() + " (" + how + ")"));
     }
 
     private void refreshStatus() {

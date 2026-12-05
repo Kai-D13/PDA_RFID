@@ -129,6 +129,21 @@
                 android:layout_marginTop="8dp"
                 android:orientation="vertical" />
 
+            <!-- Opens the tag configuration screen on this product. -->
+            <TextView
+                android:id="@+id/d_edit_tag"
+                android:layout_width="wrap_content"
+                android:layout_height="44dp"
+                android:layout_marginTop="4dp"
+                android:background="@drawable/bg_button_ghost"
+                android:gravity="center"
+                android:paddingRight="12dp"
+                android:text="SỬA CẤU HÌNH TEM ›"
+                android:textColor="@color/accent"
+                android:textSize="13sp"
+                android:textStyle="bold"
+                android:visibility="gone" />
+
             <TextView
                 android:id="@+id/d_warn"
                 android:layout_width="match_parent"
@@ -156,6 +171,20 @@
                     android:layout_weight="1"
                     android:text="TỒN KHO"
                     android:textColor="@color/ink_soft"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:id="@+id/d_history"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:layout_marginRight="6dp"
+                    android:background="@drawable/bg_button_ghost"
+                    android:gravity="center"
+                    android:paddingLeft="12dp"
+                    android:paddingRight="12dp"
+                    android:text="LỊCH SỬ"
+                    android:textColor="@color/accent"
                     android:textSize="13sp"
                     android:textStyle="bold" />
 
@@ -190,14 +219,39 @@
                 android:textSize="13sp" />
 
             <!-- Nextwaves: RFID tags (EPCs) of the product in the NW warehouse of this store. -->
-            <TextView
-                android:id="@+id/d_nw_total"
+            <LinearLayout
+                android:id="@+id/d_nw_row"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"
-                android:textColor="@color/ink"
-                android:textSize="17sp"
-                android:textStyle="bold" />
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <TextView
+                    android:id="@+id/d_nw_total"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:textColor="@color/ink"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <!-- Drops the list of EPCs in stock down below; only shown when there are tags. -->
+                <TextView
+                    android:id="@+id/d_nw_toggle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="44dp"
+                    android:layout_marginLeft="6dp"
+                    android:background="@drawable/bg_button_ghost"
+                    android:gravity="center"
+                    android:paddingLeft="12dp"
+                    android:paddingRight="12dp"
+                    android:text="DS THẺ ▾"
+                    android:textColor="@color/accent"
+                    android:textSize="13sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
+            </LinearLayout>
 
             <TextView
                 android:id="@+id/d_nw_sub"
@@ -206,6 +260,20 @@
                 android:layout_marginTop="2dp"
                 android:textColor="@color/ink_faint"
                 android:textSize="13sp" />
+
+            <!-- one row per EPC, added in code -->
+            <LinearLayout
+                android:id="@+id/d_nw_epcs"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:background="@drawable/bg_image"
+                android:orientation="vertical"
+                android:paddingBottom="6dp"
+                android:paddingLeft="10dp"
+                android:paddingRight="10dp"
+                android:paddingTop="6dp"
+                android:visibility="gone" />
 
             <TextView
                 android:id="@+id/d_lines_label"

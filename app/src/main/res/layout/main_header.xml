@@ -78,6 +78,10 @@
             style="@style/PanelLine" />
 
         <TextView
+            android:id="@+id/parent_line"
+            style="@style/PanelLine" />
+
+        <TextView
             android:id="@+id/lot_line"
             style="@style/PanelLine" />
 
@@ -127,6 +131,28 @@
                 android:textSize="26sp"
                 android:textStyle="bold" />
         </LinearLayout>
+
+        <!-- Product-id search only: one row per lot / SKU / location, built in code. -->
+        <LinearLayout
+            android:id="@+id/lot_box"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/btn_history"
+            android:layout_width="match_parent"
+            android:layout_height="40dp"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_button_ghost"
+            android:gravity="center"
+            android:text="LỊCH SỬ TỒN KHO 30 NGÀY"
+            android:textColor="@color/accent"
+            android:textSize="13sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
 
         <TextView
             android:id="@+id/warn_text"
