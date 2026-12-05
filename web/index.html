@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tem RFID">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="theme-color" content="#0d1117">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<link rel="stylesheet" href="./app.css">
+<title>RFID Tem Check</title>
+</head>
+<body>
+<div id="app">
+
+  <!-- Not set up yet: no keys on this phone -->
+  <section id="screenSetup" class="screen setup" hidden>
+    <img class="setup-icon" src="./icon-192.png" alt="" width="96" height="96">
+    <h1>RFID Tem Check</h1>
+    <p id="setupText" class="setup-text"></p>
+    <button type="button" id="setupScan" class="btn" hidden>QUÉT QR CÀI ĐẶT</button>
+  </section>
+
+  <!-- Setup link was applied -->
+  <section id="screenDone" class="screen setup" hidden>
+    <img class="setup-icon" src="./icon-192.png" alt="" width="96" height="96">
+    <h1 id="doneTitle"></h1>
+    <ul id="doneLines" class="done-lines"></ul>
+    <div id="doneWarn" class="warn" role="alert" hidden></div>
+    <button type="button" id="doneStart" class="btn primary big"></button>
+  </section>
+
+  <!-- Store picker -->
+  <section id="screenStores" class="screen stores" hidden>
+    <header class="topbar">
+      <button type="button" id="storesBack" class="icon-btn" aria-label="Quay lại" hidden>&#8249;</button>
+      <h1 class="topbar-title">Chọn kho</h1>
+      <button type="button" id="storesSettings" class="btn small topbtn" hidden>CÀI ĐẶT</button>
+    </header>
+    <div class="stores-tools">
+      <input id="storeSearch" type="search" class="field" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Tìm kho">
+      <div id="storeStatus" class="muted" role="status"></div>
+      <button type="button" id="storeAction" class="btn primary" hidden></button>
+    </div>
+    <ul id="storeList" class="store-list"></ul>
+  </section>
+
+  <!-- Main scan screen -->
+  <section id="screenMain" class="screen main" hidden>
+    <header class="topbar">
+      <button type="button" id="storeBtn" class="store-btn"></button>
+      <span id="badge" class="badge" role="status"></span>
+      <button type="button" id="settingsBtn" class="icon-btn" aria-label="Cài đặt">&#9881;</button>
+    </header>
+    <div id="dataInfo" class="dataline" hidden></div>
+
+    <div class="stage-wrap">
+      <div class="stage" id="stage">
+        <video id="video" playsinline muted autoplay></video>
+        <div class="guide" id="guide"></div>
+        <div class="stage-hint" id="scanHint"></div>
+        <div class="zoom-bar" id="zoomBar" role="group" aria-label="Phóng to" hidden>
+          <button type="button" data-zoom="1" aria-pressed="false">1x</button>
+          <button type="button" data-zoom="2" aria-pressed="false">2x</button>
+        </div>
+        <div class="cam-msg err" id="camMsg" role="alert" hidden></div>
+      </div>
+    </div>
+
+    <div class="scroll" id="scroll">
+      <button type="button" id="card" class="card" aria-live="polite">
+        <span class="card-title" id="cardTitle"></span>
+        <span class="card-unit" id="cardUnit"></span>
+      </button>
+
+      <div id="panel" class="panel" hidden>
+        <button type="button" id="panelOpen" class="panel-open" aria-label="Xem chi tiết">
+          <span class="p-name" id="pName"></span>
+          <span class="p-line" id="pIdQr"></span>
+          <span class="p-line" id="pParent"></span>
+          <span class="p-line" id="pLot"></span>
+          <span class="p-line" id="pSku"></span>
+          <span class="stockbox" id="stockBox">
+            <span class="stockbox-lines">
+              <span class="stock-line" id="pStock"></span>
+              <span class="stock-line" id="pNw"></span>
+            </span>
+            <span class="chev" id="pChev" aria-hidden="true">&#8250;</span>
+          </span>
+          <span class="lots" id="pLots" hidden></span>
+        </button>
+        <div class="warn" id="pWarn" role="status" hidden></div>
+      </div>
+
+      <div class="actions">
+        <button type="button" id="findBtn" class="btn">TÌM ID</button>
+        <button type="button" id="editBtn" class="btn ghost" aria-label="Sửa cấu hình tem RFID">SỬA TEM</button>
+        <button type="button" id="histBtn" class="btn ghost" aria-label="Lịch sử tồn kho 30 ngày" hidden>LỊCH SỬ TỒN</button>
+      </div>
+      <form id="findForm" class="find-form" hidden autocomplete="off">
+        <input id="findInput" class="field" type="text" inputmode="numeric" pattern="[0-9]*" enterkeyhint="search" autocomplete="off" aria-label="Product ID">
+        <button type="submit" class="btn primary" id="findGo">TÌM</button>
+      </form>
+
+      <div class="counters-row">
+        <div class="counters" id="counters"></div>
+        <button type="button" id="clearBtn" class="btn ghost small">XÓA LỊCH SỬ</button>
+      </div>
+      <ul id="history" class="history"></ul>
+    </div>
+  </section>
+
+  <div id="popups"></div>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+</div>
+<script type="module" src="./js/app.js"></script>
+</body>
+</html>

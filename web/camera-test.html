@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Thử camera">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<title>Thử camera - RFID Tem Check</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #0d1117; color: #e6edf3;
+    font: 16px/1.4 -apple-system, BlinkMacSystemFont, "Helvetica Neue", Arial, sans-serif; }
+  body { padding: calc(12px + env(safe-area-inset-top)) calc(14px + env(safe-area-inset-right))
+    calc(24px + env(safe-area-inset-bottom)) calc(14px + env(safe-area-inset-left)); }
+  h1 { font-size: 24px; margin: 4px 0 2px; }
+  .muted { color: #8b949e; font-size: 14px; }
+  button { min-height: 48px; border: 0; border-radius: 10px; font-size: 16px; font-weight: 700;
+    color: #fff; background: #30363d; padding: 0 14px; -webkit-appearance: none; }
+  button:disabled { opacity: .55; }
+  button.main { width: 100%; min-height: 56px; margin: 10px 0; background: #1f8f4e; font-size: 18px; }
+  button.main.on { background: #c0392b; }
+  .stage { position: relative; background: #000; border-radius: 12px; overflow: hidden;
+    width: min(100%, 46vh); aspect-ratio: 1 / 1; max-height: 46vh; margin: 0 auto; }
+  video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .guide { position: absolute; left: 20%; top: 20%; width: 60%; height: 60%;
+    border: 3px solid rgba(255,255,255,.85); border-radius: 12px; pointer-events: none;
+    box-shadow: 0 0 0 9999px rgba(0,0,0,.25); }
+  .panel { background: #161b22; border-radius: 12px; padding: 12px; margin-top: 10px; }
+  .code { font-size: 22px; font-weight: 700; word-break: break-all; overflow-wrap: anywhere;
+    -webkit-user-select: text; user-select: text; min-height: 30px; }
+  .row { margin-top: 4px; font-size: 15px; }
+  .err { background: #5a1d1d; border: 1px solid #c0392b; color: #ffd7d2; border-radius: 12px; padding: 12px; margin-top: 10px; }
+  .note { background: #1f2a3a; border: 1px solid #3b5b8a; color: #cfe0f5; border-radius: 12px; padding: 12px; margin-top: 10px; }
+  [hidden] { display: none !important; }
+  .beeps button.active { background: #1f6feb; }
+  .beeps { display: flex; gap: 8px; margin-top: 10px; }
+  .beeps button { flex: 1; }
+  ol { list-style: none; margin: 8px 0 0; padding: 0; }
+  li { padding: 6px 0; border-top: 1px solid #30363d; font-size: 14px; word-break: break-all; }
+  li b { font-weight: 600; }
+</style>
+</head>
+<body>
+<h1>Thử camera</h1>
+<div class="muted" id="runMode"></div>
+<div class="muted" id="openCount"></div>
+
+<button class="main" id="toggle" type="button">BẬT CAMERA</button>
+
+<div class="beeps" id="qRow" style="margin:0 0 10px">
+  <button type="button" data-q="720">ĐỘ NÉT: 720</button>
+  <button type="button" data-q="1080">1080</button>
+  <button type="button" data-q="2160">4K</button>
+</div>
+
+<div class="stage">
+  <video id="video" playsinline muted autoplay></video>
+  <div class="guide"></div>
+</div>
+
+<div id="sendBox">
+<div class="muted" style="margin-top:10px">Tem nào không đọc được: giữ tem trong khung ngắm cho rõ nét rồi bấm nút dưới 3 lần.</div>
+<button class="main" id="sendFrame" type="button" style="background:#30363d;margin-bottom:4px">GỬI KHUNG HÌNH ĐỂ KIỂM TRA</button>
+<div class="muted" id="sendStatus"></div>
+</div>
+
+<div class="beeps" id="zoomRow" hidden>
+  <button type="button" id="z1">PHÓNG 1x</button>
+  <button type="button" id="z2">PHÓNG 2x</button>
+</div>
+<div class="muted" id="zoomNone" style="margin-top:6px" hidden>Máy không cho trang web chỉnh phóng to</div>
+
+<div class="err" id="errBox" hidden></div>
+<div class="note" id="noteBox" hidden></div>
+
+<div class="panel">
+  <div class="muted">Mã vừa đọc</div>
+  <div class="code" id="lastCode">-</div>
+  <div class="row" id="count">Số mã đã đọc: 0</div>
+  <div class="row" id="camSize">Hình camera: - x -</div>
+  <div class="row" id="area">Vùng đọc: - x - điểm ảnh</div>
+  <div class="row" id="codeSize">Cỡ mã trong khung: - điểm ảnh</div>
+  <div class="row" id="tLoad">Tải bộ đọc mã: - ms</div>
+  <div class="row" id="tOpen">Mở camera: - ms (gồm cả lúc bấm Cho phép)</div>
+  <div class="row" id="tGap">Lần đọc gần nhất cách lần trước: - giây</div>
+  <div class="row" id="tFrame">Đọc mỗi khung: - ms</div>
+  <div class="row" id="fps">Tốc độ: - khung/giây</div>
+  <div class="row" id="frameErr" hidden></div>
+  <div class="row" id="perm">Quyền camera: trình duyệt không cho biết</div>
+  <div class="row" id="audio">Âm thanh: chưa bật</div>
+</div>
+
+<div class="beeps">
+  <button type="button" id="b1">1 BÍP</button>
+  <button type="button" id="b2">2 BÍP</button>
+  <button type="button" id="be">TIẾNG LỖI</button>
+</div>
+<div class="muted" style="margin-top:6px">Không nghe tiếng? Gạt nút im lặng bên hông máy sang chế độ chuông và tăng âm lượng.</div>
+
+<div class="panel">
+  <div class="muted">10 lần đọc gần nhất</div>
+  <ol id="history"></ol>
+</div>
+
+<script type="module">
+import { initDecoder, startCamera, decoderSupported } from "./js/scanner.js";
+import { unlock, play, audioState } from "./js/feedback.js";
+
+const $ = (id) => document.getElementById(id);
+
+// Run mode and browser info
+const standalone = navigator.standalone === true ||
+  (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches);
+const ua = navigator.userAgent || "";
+const parts = [];
+const ver = ua.match(/Version\/(\d+(?:\.\d+)*)/);
+const ios = ua.match(/OS (\d+)[_.](\d+)(?:[_.](\d+))?/);
+if (ver) {
+  parts.push("Safari " + ver[1]);
+} else {
+  const fam = ua.match(/(Edg|Chrome|Firefox|Safari)\/[\d.]+/);
+  parts.push(fam ? fam[0] : "không rõ trình duyệt");
+}
+if (/iPhone|iPad|iPod/.test(ua) && ios) {
+  parts.push("iOS " + ios[1] + "." + ios[2] + (ios[3] ? "." + ios[3] : "") + " (theo trình duyệt báo)");
+}
+$("runMode").textContent = (standalone ? "Mở từ Màn hình chính" : "Mở trong tab Safari") + " | " + parts.join(" | ");
+
+// Open counter (storage may be unavailable)
+try {
+  const n = (parseInt(localStorage.getItem("camTestOpens") || "0", 10) || 0) + 1;
+  localStorage.setItem("camTestOpens", String(n));
+  $("openCount").textContent = "Lần mở thứ " + n;
+} catch (e) {
+  $("openCount").textContent = "Lần mở thứ: không lưu được";
+}
+
+// Permission state (informational)
+async function refreshPermission() {
+  try {
+    if (!navigator.permissions || !navigator.permissions.query) return;
+    const st = await navigator.permissions.query({ name: "camera" });
+    const show = () => {
+      const m = { granted: "đã cho phép", prompt: "sẽ hỏi", denied: "bị chặn" };
+      $("perm").textContent = "Quyền camera: " + (m[st.state] || "trình duyệt không cho biết");
+    };
+    show();
+    st.onchange = show;
+  } catch (e) { /* keep default text */ }
+}
+refreshPermission();
+
+// The raw state stays in brackets so a tester can read it out when reporting a problem.
+const AUDIO_LABELS = { running: "đang bật", suspended: "bị tạm dừng", interrupted: "bị ngắt", closed: "đã đóng" };
+function refreshAudio() {
+  const s = audioState();
+  $("audio").textContent = "Âm thanh: " + (AUDIO_LABELS[s] ? AUDIO_LABELS[s] + " (" + s + ")" : s);
+}
+
+// State
+let cam = null;        // handle returned by startCamera
+let pending = null;    // startCamera promise while opening
+let running = false;
+let busy = false;      // between tap and startCamera resolving
+let gen = 0;           // start generation; bumped by stopCamera
+let wasRunning = false;
+let count = 0;
+let firstFrameAt = 0;
+let lastCodeAt = 0;
+let lastText = null;
+let lastSizePx = null;
+let quality = "1080";
+try {
+  const q = localStorage.getItem("camTestQuality");
+  if (q === "720" || q === "1080" || q === "2160") quality = q;
+} catch (e) { /* storage unavailable */ }
+let fpsBase = 0;
+let fpsBaseAt = 0;
+let lastFrameAt = 0;
+const history = [];
+
+function pad(n) { return n < 10 ? "0" + n : "" + n; }
+function hhmmss(d) { return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()); }
+
+function renderHistory() {
+  const ol = $("history");
+  ol.textContent = "";
+  history.forEach((h) => {
+    const li = document.createElement("li");
+    const b = document.createElement("b");
+    b.textContent = h.time;
+    li.appendChild(b);
+    li.appendChild(document.createTextNode(" | " + h.text + " | cỡ " + h.size + " px | độ nét " + h.q));
+    ol.appendChild(li);
+  });
+}
+
+function showError(title, err, withHints) {
+  const box = $("errBox");
+  const name = (err && err.name) || "Error";
+  const msg = err && err.message ? ": " + err.message : "";
+  box.textContent = title + name + msg;
+  if (withHints) {
+    const hints = [];
+    if (name === "NotAllowedError") hints.push("Vào Cài đặt > Safari > Camera để cho phép");
+    if (window.isSecureContext === false) hints.push("Trang phải mở qua https");
+    hints.forEach((h) => {
+      const d = document.createElement("div");
+      d.textContent = h;
+      box.appendChild(d);
+    });
+  }
+  box.hidden = false;
+}
+
+function renderQuality() {
+  document.querySelectorAll("#qRow button").forEach((b) => {
+    b.classList.toggle("active", b.getAttribute("data-q") === quality);
+  });
+}
+renderQuality();
+
+function showNote(text) {
+  $("noteBox").textContent = text;
+  $("noteBox").hidden = !text;
+}
+
+function renderButton() {
+  const b = $("toggle");
+  b.disabled = busy;
+  b.textContent = busy ? "ĐANG MỞ..." : running ? "TẮT CAMERA" : "BẬT CAMERA";
+  b.classList.toggle("on", running && !busy);
+}
+
+function stopCamera() {
+  gen++;
+  if (pending && pending.stop) pending.stop();
+  pending = null;
+  if (cam) { cam.stop(); cam = null; }
+  running = false;
+  busy = false;
+  renderButton();
+}
+
+// A settings QR or a setup link carries API keys: never show, list or upload its text.
+function safeText(text) {
+  const t = String(text).trim();
+  return /^RFIDCFG/i.test(t) || /#(?:[^#]*&)?k=/.test(t) ? "(QR cài đặt, đã ẩn nội dung)" : text;
+}
+
+function onCode(r) {
+  count++;
+  const shown = safeText(r.text);
+  const t = performance.now();
+  if (lastCodeAt) $("tGap").textContent = "Lần đọc gần nhất cách lần trước: " + ((t - lastCodeAt) / 1000).toFixed(1) + " giây";
+  lastCodeAt = t;
+  lastText = shown;
+  lastSizePx = r.sizePx;
+  $("lastCode").textContent = shown;
+  $("count").textContent = "Số mã đã đọc: " + count;
+  $("codeSize").textContent = "Cỡ mã trong khung: " + r.sizePx + " điểm ảnh";
+  history.unshift({ time: hhmmss(new Date()), text: shown, size: r.sizePx, q: quality === "2160" ? "4K" : quality });
+  if (history.length > 10) history.pop();
+  renderHistory();
+  play("single");
+  refreshAudio();
+}
+
+function onFirstFrame() {
+  firstFrameAt = performance.now();
+  fpsBaseAt = firstFrameAt;
+  fpsBase = 0;
+}
+
+function onStats(s) {
+  const t = performance.now();
+  lastFrameAt = t;
+  $("camSize").textContent = "Hình camera: " + s.width + " x " + s.height;
+  $("area").textContent = "Vùng đọc: " + s.cropSide + " x " + s.cropSide + " điểm ảnh";
+  $("tFrame").textContent = "Đọc mỗi khung: " + (s.medianMs === null ? "-" : s.medianMs.toFixed(1)) + " ms";
+  if (t - fpsBaseAt >= 1000) {
+    const fps = (s.frames - fpsBase) * 1000 / (t - fpsBaseAt);
+    $("fps").textContent = "Tốc độ: " + fps.toFixed(1) + " khung/giây";
+    fpsBaseAt = t;
+    fpsBase = s.frames;
+  }
+}
+
+function resetRun() {
+  count = 0;
+  lastCodeAt = 0;
+  firstFrameAt = 0;
+  fpsBase = 0;
+  fpsBaseAt = 0;
+  $("count").textContent = "Số mã đã đọc: 0";
+  $("tLoad").textContent = "Tải bộ đọc mã: - ms";
+  $("tOpen").textContent = "Mở camera: - ms (gồm cả lúc bấm Cho phép)";
+  $("tGap").textContent = "Lần đọc gần nhất cách lần trước: - giây";
+  $("camSize").textContent = "Hình camera: - x -";
+  $("area").textContent = "Vùng đọc: - x - điểm ảnh";
+  $("codeSize").textContent = "Cỡ mã trong khung: - điểm ảnh";
+  $("zoomRow").hidden = true;
+  $("zoomNone").hidden = true;
+  $("tFrame").textContent = "Đọc mỗi khung: - ms";
+  $("fps").textContent = "Tốc độ: - khung/giây";
+  $("frameErr").hidden = true;
+  $("errBox").hidden = true;
+  showNote("");
+}
+
+async function start() {
+  if (busy || running) return;
+  wasRunning = false;
+  resetRun();
+  busy = true;
+  gen++;
+  const my = gen;
+  renderButton();
+  const supported = decoderSupported();
+  if (supported) {
+    try {
+      const r = await initDecoder();
+      if (my !== gen) return;
+      $("tLoad").textContent = "Tải bộ đọc mã: " + Math.round(r.ms) + " ms";
+    } catch (e) {
+      if (my !== gen) return;
+      stopCamera();
+      showError("Không tải được bộ đọc mã: ", e, false);
+      return;
+    }
+  } else {
+    $("errBox").textContent = "iPhone đang bật Chế độ Phong tỏa nên không đọc được mã. Tắt Chế độ Phong tỏa (Cài đặt > Quyền riêng tư và bảo mật) hoặc loại trang này khỏi Phong tỏa rồi tải lại trang.";
+    $("errBox").hidden = false;
+  }
+  const p = startCamera({
+    video: $("video"),
+    quality,
+    onCode,
+    onStats,
+    onFirstFrame,
+    onFrameError: (e, n) => { $("frameErr").textContent = "Khung lỗi: " + n; $("frameErr").hidden = n <= 0; },
+    onEnded: () => { wasRunning = false; stopCamera(); showNote("Camera bị ngắt. Bấm BẬT CAMERA để quét tiếp."); },
+    onError: (err) => { if (my !== gen) return; stopCamera(); showError("Không mở được camera: ", err, true); refreshPermission(); },
+  }, supported ? {} : { decode: async () => null });
+  pending = p;
+  const handle = await p;
+  if (my !== gen) { handle.stop(); return; }
+  pending = null;
+  cam = handle;
+  busy = false;
+  running = true;
+  lastFrameAt = performance.now();
+  $("tOpen").textContent = "Mở camera: " + Math.round(handle.openedMs) + " ms (gồm cả lúc bấm Cho phép)";
+  $("zoomRow").hidden = !handle.zoom;
+  $("zoomNone").hidden = !!handle.zoom;
+  renderButton();
+  refreshPermission();
+}
+
+$("toggle").addEventListener("click", () => {
+  if (busy) return;
+  if (running) { wasRunning = false; stopCamera(); return; }
+  unlock();
+  refreshAudio();
+  start();
+});
+
+document.querySelectorAll("#qRow button").forEach((b) => {
+  b.addEventListener("click", () => {
+    quality = b.getAttribute("data-q");
+    try { localStorage.setItem("camTestQuality", quality); } catch (e) { /* ignore */ }
+    renderQuality();
+    stopCamera(); // bumps the generation so a start in flight is discarded
+    start();
+  });
+});
+
+// Frames only go to the build machine's preview server; the published site has nowhere to receive them.
+if (/\.github\.io$/i.test(location.hostname)) $("sendBox").hidden = true;
+
+$("sendFrame").addEventListener("click", async () => {
+  const btn = $("sendFrame");
+  const st = $("sendStatus");
+  if (!running || !cam) { st.textContent = "Camera chưa bật"; return; }
+  btn.disabled = true;
+  st.textContent = "Đang gửi...";
+  try {
+    const cap = await cam.captureCrop();
+    if (!cap) { st.textContent = "Camera chưa bật"; return; }
+    const meta = Object.assign({}, cam.info(), {
+      ua: navigator.userAgent, lastCode: lastText, lastSizePx: lastSizePx, count: count, at: new Date().toISOString(),
+    });
+    const res = await fetch("./debug/frame", {
+      method: "POST",
+      headers: { "Content-Type": "image/png", "X-Frame-Info": encodeURIComponent(JSON.stringify(meta)) },
+      body: cap.blob,
+    });
+    if (!res.ok) { st.textContent = "Không gửi được khung hình: " + res.status; return; }
+    const j = await res.json();
+    st.textContent = "Đã gửi khung hình số " + j.saved + ". Giữ nguyên tem trong khung và gửi thêm 2 lần nữa.";
+  } catch (e) {
+    st.textContent = "Không gửi được khung hình: " + ((e && e.name) || "Error");
+  } finally {
+    btn.disabled = false;
+  }
+});
+
+function zoomTo(v) {
+  if (!cam) return;
+  cam.setZoom(v).then(
+    () => showNote(""),
+    (e) => showNote("Không chỉnh được phóng to: " + ((e && e.name) || "Error") + (e && e.message ? ": " + e.message : ""))
+  );
+}
+$("z1").addEventListener("click", () => zoomTo(1));
+$("z2").addEventListener("click", () => zoomTo(2));
+
+// Audio can only be unlocked from a user gesture: do it on the first touch anywhere.
+document.addEventListener("pointerdown", () => { unlock(); refreshAudio(); }, { once: true });
+
+function beep(kind) { unlock(); play(kind); refreshAudio(); }
+$("b1").addEventListener("click", () => beep("single"));
+$("b2").addEventListener("click", () => beep("double"));
+$("be").addEventListener("click", () => beep("error"));
+
+// Watchdog: frames stopped arriving while the camera is supposed to run.
+setInterval(() => {
+  if (running && performance.now() - lastFrameAt > 1500) {
+    $("fps").textContent = "Tốc độ: 0 khung/giây (camera đứng hình)";
+  }
+}, 500);
+
+window.addEventListener("pagehide", stopCamera);
+document.addEventListener("visibilitychange", () => {
+  if (document.visibilityState === "hidden") {
+    if (running || busy) wasRunning = true;
+    stopCamera();
+  } else if (wasRunning) {
+    wasRunning = false;
+    showNote("Camera đã tắt khi rời trang. Bấm BẬT CAMERA để quét tiếp.");
+  }
+});
+start(); // auto-start; the camera permission prompt may appear
+</script>
+</body>
+</html>

@@ -1,0 +1,71 @@
+name: Web app (GitHub Pages)
+
+# Tests the static web app in web/ and publishes it to GitHub Pages.
+# One-time setup: repository Settings > Pages > Source: "GitHub Actions".
+# The site is public and must never contain API keys: phones receive them through a setup link.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - '.github/workflows/pages.yml'
+  pull_request:
+    paths:
+      - 'web/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+      - name: Web tests
+        run: node --test web/test/*.test.mjs
+      # Anything in the published folder is readable by anyone. Looks for Circa keys (ck_...),
+      # Nextwaves keys (nwc_pk_... / nwc_sk_...), Authorization values and setup links (#k=...).
+      - name: No API keys in web/
+        run: |
+          PATTERN='ck_[a-z]_[A-Za-z0-9]{8,}\.[A-Za-z0-9_-]{8,}|nwc_[ps]k_[A-Za-z0-9]{16,}|Basic [A-Za-z0-9+/=]{20,}|Bearer [A-Za-z0-9._-]{20,}|#k=[A-Za-z0-9_-]{40,}'
+          if grep -rnIE "$PATTERN" web --exclude-dir=test --exclude-dir=vendor; then
+            echo "::error::Something that looks like an API key or a setup link is in web/."
+            exit 1
+          fi
+
+  deploy:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Assemble site
+        run: |
+          mkdir _site
+          cp -r web/. _site/
+          rm -rf _site/test
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: _site
+      - id: deployment
+        uses: actions/deploy-pages@v5

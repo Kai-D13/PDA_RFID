@@ -48,3 +48,17 @@ tools/build_win.sh                   # test + APK ký khóa release;  `tools/bui
 ```
 
 Không có Gradle/SDK thì chạy test thủ công như mục "Test" trong `docs/HANDOFF.md`.
+
+## Bản web cho điện thoại (`web/`, từ 05/12/2026)
+
+Cùng chức năng với app PDA nhưng quét bằng camera điện thoại (iPhone, Android). Web tĩnh (HTML + ES
+module thuần, không npm / framework / CDN), đặt trên GitHub Pages qua `.github/workflows/pages.yml`.
+**Đọc `docs/WEB.md` trước khi sửa `web/`.** Không nhúng khóa API vào `web/` (trang công khai): khóa
+vào máy qua link cài đặt, link đó không commit, không dán vào tài liệu. Thay đổi người dùng thấy được
+ghi `web/CHANGELOG.md`. Các quy tắc Java ở trên không áp dụng cho `web/`. Logic trong `web/js` viết
+lại từ các file Java cùng tên: sửa hành vi một bên thì xem bên kia có cần sửa theo không.
+
+```bash
+node --test web/test/*.test.mjs      # test bản web (Node 24 có sẵn, không cài gói)
+node tools/web_serve.mjs 8080        # xem thử: http://localhost:8080/?demo=1 (dữ liệu mẫu)
+```

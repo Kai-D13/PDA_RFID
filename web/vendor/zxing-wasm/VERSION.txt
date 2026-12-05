@@ -1,0 +1,1 @@
+zxing-wasm 3.1.8 (npm), MIT. Files: dist/es/reader/index.js, dist/es/share.js, dist/reader/zxing_reader.wasm. Unmodified.

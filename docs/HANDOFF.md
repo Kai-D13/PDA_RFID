@@ -7,6 +7,10 @@ Tài liệu bàn giao cho agent/dev tiếp nhận. Viết ngày 08/11/2026, ở 
 
 ## 0. TL;DR
 
+- **Bản web cho điện thoại (05/12/2026, thư mục `web/`):** cùng chức năng tra cứu với app PDA, quét bằng
+  camera, đặt trên GitHub Pages. Tài liệu riêng ở **`docs/WEB.md`** (kiến trúc, link cài đặt, đã kiểm / chưa
+  kiểm), thay đổi ghi `web/CHANGELOG.md`. Logic `web/js` viết lại từ `QrParser`, `CircaClient`,
+  `NextwavesClient`, `Resolver`, `Settings`: sửa hành vi bên Java thì xem bên web có cần sửa theo không.
 - **v1.5.0 (01/12/2026; người dùng thử trên PDA 02/12/2026 và báo "đạt"):** (1) **Tự đồng bộ dữ liệu local từ cấu hình tem Global
   của Circa mỗi 24 giờ** (chạy nền, có nút "Đồng bộ từ Circa ngay" trong Cài đặt) — không còn phải
   nhập file; lần chạy thật đầu tiên cho thấy bảng đóng gói 15/11 đã lệch **8.402 SP** (8.252 SP từ tem

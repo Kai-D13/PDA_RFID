@@ -1,0 +1,6 @@
+# The web app is served as is and its tests check for LF: keep LF on every checkout.
+web/** text=auto eol=lf
+web/**/*.png binary
+web/**/*.wasm binary
+tools/web_serve.mjs text eol=lf
+.github/workflows/pages.yml text eol=lf
