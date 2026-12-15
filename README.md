@@ -181,9 +181,15 @@ pip install openpyxl
 python3 tools/xlsx_to_tsv.py loai_tem_rfid_global_san_pham.xlsx products.tsv.gz
 ```
 
-**Danh sách không dán tem RFID** (`web/data/no-rfid.json`, dùng chung với bản web): không sửa tay. Dán cột
-`product_id` vào một file rồi chạy `node tools/no_rfid_update.mjs <file>`, sau đó commit + push; PDA tự
-tải bản mới trong vòng 24 giờ (hoặc Cài đặt → *Tải lại danh sách ngay*), bản web nhận ở lần mở trang sau.
+**Danh sách không dán tem RFID** (`web/data/no-rfid.json`, dùng chung với bản web): không sửa tay. Chỉ cần
+sửa Google Sheet: mỗi giờ GitHub Actions (`no-rfid-sync.yml`) đọc cột `product_id` của sheet, thấy khác thì
+tự cập nhật file và đưa lên trang. PDA tự tải bản mới trong vòng 24 giờ (hoặc Cài đặt → *Tải lại danh
+sách ngay*), bản web nhận ở lần mở trang sau. Cài một lần: thêm secret `NO_RFID_SHEET_URL` trong Settings →
+Secrets and variables → Actions, giá trị là link trên thanh địa chỉ khi đang mở đúng tab danh sách (link
+phải có `gid=...`). Dòng không phải product ID, hoặc thay đổi quá lớn trong một lần (bớt hơn 1/5 danh
+sách và hơn 5 sản phẩm, hoặc thêm hơn 100 sản phẩm), thì tác vụ dừng, báo lỗi qua email của GitHub và
+danh sách giữ nguyên; sheet đúng thì chạy tay workflow với ô *force*. Cập nhật bằng tay vẫn được:
+`node tools/no_rfid_update.mjs <file>` rồi commit + push.
 
 **Đổi dữ liệu đóng gói sẵn trong APK:** xuất ra `app/src/main/assets/products.dat`, sửa
 `builtin_data_date` trong `app/src/main/res/values/strings.xml`, tăng `VERSION_CODE`/`versionCode`, build lại.
@@ -273,7 +279,8 @@ tools/config_qr.html               tạo QR cài đặt (khóa Circa / token Buy
 build_apk.sh                       build APK không cần Android SDK (Linux/WSL)
 tools/build_win.sh, ApkSign.java   build + ký APK trên Windows (Git Bash)
 web/data/no-rfid.json              danh sách không dán tem (asset của APK và dữ liệu của bản web)
-tools/no_rfid_update.mjs           cập nhật danh sách đó từ cột product_id
+tools/no_rfid_update.mjs           cập nhật danh sách đó từ cột product_id (bằng tay)
+tools/no_rfid_sync.mjs             đọc Google Sheet và cập nhật danh sách (workflow no-rfid-sync.yml chạy mỗi giờ)
 tools/publish_apk.mjs              đăng APK + trang tải + version.json (update_page.html, ApkCert.java, QrPng.java)
 CHANGELOG.md                       thay đổi từng bản của app PDA (trang tải lấy "có gì mới" từ đây)
 ```

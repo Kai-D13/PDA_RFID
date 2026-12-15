@@ -1,0 +1,120 @@
+name: No-RFID list sync
+
+# Every hour: reads the user's Google Sheet of products that get no RFID label and, when the set of
+# product ids changed, commits web/data/no-rfid.json and publishes the site. Both apps read the list
+# from the site (the PDA app every 24 hours, the web app when it opens), so nobody has to touch the
+# repository when the sheet changes. See docs/HANDOFF.md 2i.
+#
+# One-time setup: repository Settings > Secrets and variables > Actions > New repository secret,
+# name NO_RFID_SHEET_URL, value = the address-bar link of the sheet with the list tab open (it must
+# carry the tab number, "gid=..."). The sheet must be readable by "anyone with the link". The link
+# opens the whole spreadsheet: it lives only in that secret, never in this repository. Until the
+# secret exists the job does nothing.
+#
+# A sheet that cannot be read, a row that is not a product id, or a change that looks like an
+# accident fails the job and leaves the published list as it was (tools/no_rfid_sync.mjs). GitHub
+# mails the failure to whoever last changed the schedule below. If the sheet is right, run this
+# workflow by hand with "force" ticked.
+#
+# GitHub switches scheduled workflows off in a repository with no activity for 60 days; it mails
+# first, and "Enable workflow" on the Actions page turns it back on.
+
+on:
+  schedule:
+    - cron: '23 * * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: 'Apply the change even when it is large (many products added or removed at once)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: write   # commits web/data/no-rfid.json
+  actions: write    # starts pages.yml: a push made by a workflow does not start other workflows
+
+concurrency:
+  group: no-rfid-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      # The "updated" date of the list is the day in Vietnam.
+      TZ: Asia/Ho_Chi_Minh
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Read the sheet
+        id: sync
+        env:
+          NO_RFID_SHEET_URL: ${{ secrets.NO_RFID_SHEET_URL }}
+          FORCE: ${{ inputs.force }}
+        run: |
+          if [ -z "$NO_RFID_SHEET_URL" ]; then
+            echo "::warning::The secret NO_RFID_SHEET_URL is not set: nothing to sync."
+            exit 0
+          fi
+          if [ "$FORCE" = "true" ]; then
+            node tools/no_rfid_sync.mjs --force
+          else
+            node tools/no_rfid_sync.mjs
+          fi
+
+      # The same checks the site goes through before it is published, plus: only the list changed.
+      - name: Check the new list
+        if: steps.sync.outputs.changed == 'true'
+        run: |
+          node tools/no_rfid_update.mjs --check
+          node --test web/test/*.test.mjs
+          if [ "$(git status --porcelain)" != " M web/data/no-rfid.json" ]; then
+            echo "::error::The sync changed something other than web/data/no-rfid.json."
+            git status --porcelain
+            exit 1
+          fi
+
+      - name: Commit and push
+        if: steps.sync.outputs.changed == 'true'
+        env:
+          REV: ${{ steps.sync.outputs.rev }}
+          COUNT: ${{ steps.sync.outputs.count }}
+          ADDED: ${{ steps.sync.outputs.added }}
+          REMOVED: ${{ steps.sync.outputs.removed }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/data/no-rfid.json
+          git commit -m "Danh sách không dán tem: rev $REV, $COUNT SP (thêm $ADDED, bớt $REMOVED), đồng bộ từ sheet"
+          # main moved while this job ran: put the one-file commit on top of it, once.
+          git push origin HEAD:main || { git pull --rebase origin main && git push origin HEAD:main; }
+
+      # No change in the sheet, but is the list on the site the one in the repository? It is not
+      # when an earlier run pushed the list and the site was then not published (pages.yml failed or
+      # was never started). Without this the site would keep the old list and every run stay green.
+      - name: Is the site behind?
+        id: site
+        if: steps.sync.outputs.changed != 'true'
+        run: |
+          if curl -fsS --max-time 30 -o live.json "https://kai-d13.github.io/PDA_RFID/data/no-rfid.json?t=$GITHUB_RUN_ID"; then
+            if cmp -s live.json web/data/no-rfid.json; then
+              echo "The site has the list of the repository."
+            else
+              echo "::warning::The list on the site differs from the repository: publishing the site again."
+              echo "behind=true" >> "$GITHUB_OUTPUT"
+            fi
+          else
+            echo "::warning::The list on the site could not be read; not publishing on a guess."
+          fi
+          rm -f live.json
+
+      - name: Publish the site
+        if: steps.sync.outputs.changed == 'true' || steps.site.outputs.behind == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml --ref main

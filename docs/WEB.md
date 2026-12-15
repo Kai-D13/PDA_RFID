@@ -39,7 +39,7 @@ trình duyệt gọi thẳng (đã kiểm preflight thật 05/12/2026, và đã 
 | `web/js/circa.js`, `nextwaves.js`, `qrparser.js` | Viết lại `CircaClient`, `NextwavesClient`, `QrParser` với cùng tên hàm và cùng kết quả |
 | `web/js/scanner.js` | Nạp bộ đọc mã, vòng quét camera, chống đọc lặp, vùng cắt |
 | `web/js/notag.js` | Danh sách sản phẩm không dán tem (như `NoTagList.java` + `NoTagStore.java`): đọc `data/no-rfid.json` của chính trang, giữ bản tốt gần nhất trong `localStorage` |
-| `web/data/no-rfid.json` | Danh sách đó. Chỉ sửa bằng `tools/no_rfid_update.mjs`; app PDA đóng gói cùng file này |
+| `web/data/no-rfid.json` | Danh sách đó. Không sửa tay: workflow `no-rfid-sync.yml` tự đồng bộ mỗi giờ từ Google Sheet của người dùng (`tools/no_rfid_sync.mjs`, bot commit file rồi gọi `pages.yml`; chi tiết `docs/HANDOFF.md` mục 2i), hoặc cập nhật tay bằng `tools/no_rfid_update.mjs`. App PDA đóng gói cùng file này |
 | `web/js/feedback.js` | Tiếng bíp bằng Web Audio: `single` (tem thường), `double` (tem gập), `triple` (không dán tem), `error`, `ack` |
 | `web/vendor/zxing-wasm/` | Thư viện đọc mã zxing-wasm 3.1.8 (MIT), chép nguyên từ npm, không sửa |
 | `web/camera-test.html` | Trang thử camera (đo, gửi khung hình về máy build khi đọc trượt) |
@@ -145,7 +145,8 @@ Actions**. Thay đổi chỉ đụng `web/` không build lại APK. `.gitattribu
 - Trang `?demo=1` trên Edge chạy ẩn, khổ 390 px: mẫu "Không dán tem" hiện thẻ tím, dòng phụ, chip "KHÔNG
   DÁN", bộ đếm 4 mục; không tràn ngang, không lỗi trong console. Chữ KHÔNG DÁN TEM xuống 2 dòng ở khổ này.
 - **Chưa thử:** trên điện thoại thật (tiếng 3 bíp, rung, camera quét mã thật của một sản phẩm trong danh
-  sách); file danh sách trên GitHub Pages (chỉ có sau khi push); trang mở sẵn qua đêm có đọc lại danh sách.
+  sách); trang mở sẵn qua đêm có đọc lại danh sách. File danh sách trên GitHub Pages: đã có từ lần push
+  15/12/2026, trùng từng byte với file trong repo.
 
 ## Đã kiểm và chưa kiểm (05/12/2026)
 

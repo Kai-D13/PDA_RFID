@@ -12,7 +12,9 @@ Tài liệu bàn giao cho agent/dev tiếp nhận. Viết ngày 08/11/2026, ở 
   cấu hình tem gì; PDA tự tải lại mỗi 24 giờ từ GitHub Pages, bản web đọc khi mở trang. (2) **Cập nhật app
   PDA bằng link / mã QR**: trang tải + `version.json` trên Cloud Storage (`tools/publish_apk.mjs`), app tự
   báo "Có bản mới". **Bản 1.6.0 đã đăng 15/12/2026** (APK có khóa Nextwaves, người dùng đồng ý sau khi
-  biết bucket liệt kê công khai được). Link và ảnh QR chỉ có trên máy build. Chi tiết mục 2i.
+  biết bucket liệt kê công khai được). Link và ảnh QR chỉ có trên máy build. (3) **Danh sách tự đồng bộ
+  mỗi giờ từ Google Sheet** (workflow `no-rfid-sync.yml`, bot tự commit file danh sách lên `main`: nhớ
+  `git pull`; link sheet là secret `NO_RFID_SHEET_URL`). Chi tiết mục 2i.
 - **Bản web cho điện thoại (05/12/2026, thư mục `web/`):** cùng chức năng tra cứu với app PDA, quét bằng
   camera, đặt trên GitHub Pages. Tài liệu riêng ở **`docs/WEB.md`** (kiến trúc, link cài đặt, đã kiểm / chưa
   kiểm), thay đổi ghi `web/CHANGELOG.md`. Logic `web/js` viết lại từ `QrParser`, `CircaClient`,
@@ -509,6 +511,39 @@ thường, 11 tem gập, 3 chưa cấu hình. Nên danh sách phải nằm ở p
   ID, có hay không có dòng tiêu đề đều được): tool kiểm số, bỏ trùng, tăng `rev`, ghi ngày, in ID thêm /
   bớt. `--check` chỉ kiểm file. Sau đó **commit + push**: bản web và các PDA nhận qua GitHub Pages
   (`https://kai-d13.github.io/PDA_RFID/data/no-rfid.json`, workflow `pages.yml` đưa cả `web/` lên).
+- **Tự đồng bộ từ sheet (người dùng chọn 15/12/2026, thay cho việc nhờ cập nhật tay):** workflow
+  `.github/workflows/no-rfid-sync.yml` chạy mỗi giờ (phút 23) và chạy tay được. Nó gọi
+  `tools/no_rfid_sync.mjs`: đổi link sheet thành địa chỉ xuất CSV của đúng tab (link **phải có số tab
+  `gid=...`**, thiếu thì từ chối vì sẽ đọc nhầm tab đầu; nhận cả dạng `/spreadsheets/u/0/d/...`), đọc cột
+  `product_id` ở dòng đầu (CSV theo RFC 4180, tên sản phẩm có dấu phẩy / xuống dòng không làm lệch), so
+  với file. Lỗi mạng, HTTP 429 / 5xx thì thử lại (3 lần, cách 10 giây) trước khi báo lỗi. Khác thì ghi
+  file (`rev` + 1, ngày theo giờ Việt Nam), chạy `--check` và toàn bộ test web, **bot commit đúng một
+  file** (`github-actions[bot]`, "Danh sách không dán tem: rev N, x SP (thêm a, bớt b), đồng bộ từ
+  sheet") rồi tự gọi `pages.yml` (push do workflow tạo ra không kích hoạt workflow khác, nên phải gọi
+  bằng `gh workflow run`; cũng vì vậy "Build APK" không chạy cho commit của bot).
+  - **Link sheet là secret `NO_RFID_SHEET_URL`** của repo (Settings → Secrets and variables → Actions).
+    Sheet phải để "ai có link cũng xem được", và link mở được **cả file báo cáo**, nên không ghi vào
+    repo, tài liệu hay log. Script chỉ in product ID và số dòng, không in link, tên sản phẩm hay nội
+    dung ô (log của workflow trong repo công khai ai cũng đọc được). Chưa có secret thì tác vụ chỉ cảnh
+    báo rồi thôi. `web/test/sync.test.mjs` kiểm không file nào trong repo chứa địa chỉ spreadsheet.
+  - **Dừng, không đổi gì (job đỏ, GitHub gửi email cho người sửa lịch chạy gần nhất):** không đọc được
+    sheet dưới dạng CSV (ví dụ sheet bị tắt chia sẻ), không có cột `product_id`, sheet không còn ID
+    nào, một dòng có ô ID không phải product ID (kể cả số có dấu phẩy ngăn nghìn, `#N/A`), một dòng ô ID
+    trống mà cột khác có chữ (tên thiếu ID, ghi chú bên lề, dòng tổng: **tab này chỉ nên có bảng danh
+    sách**), dòng tiêu đề không nằm ở dòng 1, hoặc thay đổi trông như nhầm: một lần bớt hơn 1/5 danh sách (luôn cho bớt tới 5) hay thêm hơn 100
+    sản phẩm. Trường hợp cuối, nếu sheet đúng thì chạy tay workflow với ô **force**.
+  - **Không ai duyệt:** một ID hợp lệ gõ nhầm vào sheet sẽ thành KHÔNG DÁN TEM trên bản web trong khoảng
+    một giờ và trên PDA trong vòng 24 giờ. Người dùng đã được báo điều này trước khi chọn. Xóa nhầm vài
+    dòng (tới 1/5 danh sách) cũng được áp dụng luôn, sản phẩm đó quay về loại tem của Circa. Sửa lại sheet
+    là sửa được (vòng sau bot cập nhật, `rev` tăng).
+  - **Trang không lên sau khi bot commit:** mỗi vòng không có thay đổi, workflow so file trên Pages với
+    file trong repo; khác nhau thì gọi lại `pages.yml`. Nhờ vậy một lần `pages.yml` lỗi không làm trang
+    kẹt ở danh sách cũ.
+  - **Chưa kiểm:** Google có bỏ các dòng đang bị ẩn / lọc khỏi bản xuất CSV không (nếu có, ẩn dòng sẽ
+    thành gỡ sản phẩm khỏi danh sách); Google có giới hạn tần suất với máy chạy của GitHub không.
+  - **Lưu ý vận hành:** GitHub tự tắt workflow theo lịch nếu repo 60 ngày không có hoạt động (có email
+    báo trước; bật lại ở trang Actions). Lịch `schedule` của GitHub có thể trễ vài chục phút. Bot commit
+    thẳng lên `main`: **`git pull` trước khi làm việc**, và đừng sửa tay file danh sách.
 - **Quy tắc (giống nhau ở hai app):** sản phẩm có trong danh sách thì **danh sách thắng** mọi nguồn
   (Circa Client / Global, bảng local, API Buymed vốn mặc định trả tem gập), và không gọi cấu hình tem
   Circa cho sản phẩm đó. Trạng thái `LookupResult.NO_TAG = 9` (số 8 là `TAG_UNKNOWN` của bản web). Thẻ
@@ -587,7 +622,9 @@ không dán tem vẫn hiện dòng "Đơn vị dán tem: Circa: ..."; bài test 
 kết quả kế tiếp, cờ `running` không nằm trong `finally`. Đã sửa hết kèm test. Ghi nhận, không đổi: PDA giữ
 bản đóng gói khi `rev` trên trang lùi lại còn bản web thì theo trang, nên **không revert file danh sách**,
 muốn bỏ thay đổi thì chạy lại `tools/no_rfid_update.mjs` (rev tăng). Chưa chạy: `build_apk.sh` (Linux, `aapt`
-cũ với hai `-A`) và Gradle với thư mục asset thứ hai (CI sẽ chạy Gradle khi push).
+cũ với hai `-A`). Gradle với thư mục asset thứ hai: **đã chạy trên CI khi push `26570e7` (15/12/2026), đạt**
+(run "Build APK" `49488576823`); cùng lúc "Web app (GitHub Pages)" đạt, trang lên `web 0.2.0` và
+`data/no-rfid.json` trên Pages trùng từng byte với file trong repo.
 
 **Chưa kiểm được trên máy build:** mọi thứ trên PDA thật: màu tím và chữ KHÔNG DÁN TEM trên màn 480 px,
 3 tiếng bíp (`ToneGenerator.TONE_DTMF_1` ba lần, cách nhau 180 ms) có nghe khác tem gập không, bộ đếm 4
@@ -954,6 +991,10 @@ Chưa có test cho: `Resolver` (phụ thuộc `ScanCache`/`Settings` của Andro
 - A0f. Thử 1.6.0 trên PDA (mục 2i): TÌM ID `16731` → KHÔNG DÁN TEM màu tím, 3 bíp + rung, bộ đếm "Không
   dán" tăng; một SP ngoài danh sách vẫn như cũ; Cài đặt → mục danh sách (55 SP, tải lại được) và mục
   phiên bản; quét mã QR trang tải → tải APK → cài đè (ghi lại PDA có hỏi quyền gì không).
+- A0h. Tự đồng bộ danh sách từ sheet (mục 2i): người dùng thêm secret `NO_RFID_SHEET_URL`, rồi chạy tay
+  workflow "No-RFID list sync" một lần và xem bot commit + trang nhận danh sách mới. Trước khi có secret,
+  tác vụ chạy mỗi giờ nhưng chỉ cảnh báo. Chưa chạy thật trên GitHub lúc viết (script đã chạy trên máy
+  build với sheet thật: sheet có 56 SP, hơn file một SP).
 - ~~A0g. Người dùng quyết nơi / cách đăng APK~~ Xong 15/12/2026: đăng APK có khóa (mục 2i, đoạn "ĐỌC
   TRƯỚC KHI ĐĂNG"). Mỗi bản sau vẫn phải hỏi lại trước khi đăng.
 - A2. Hỏi đội QR/backend: (a) in được `?p=<productId>` vào QR không; (b) giả định "cùng 13 số đầu +

@@ -9,6 +9,7 @@
 // whose first cell is not a product id stops the run, so a typo cannot silently drop a product.
 // The file changes only when the set of ids changes: rev goes up by one and updated becomes today.
 // Both apps read the published copy, so the change is live once it is pushed (docs/HANDOFF.md 2i).
+// tools/no_rfid_sync.mjs does the same from the sheet itself, on a schedule (no-rfid-sync.yml).
 
 import fs from "node:fs";
 import path from "node:path";
@@ -22,11 +23,39 @@ function fail(message) {
   process.exit(1);
 }
 
-function readCurrent() {
+/** The list in the repo, or null when there is no file yet. Throws when the file is malformed. */
+export function currentList() {
   if (!fs.existsSync(FILE)) return null;
   const list = parse(fs.readFileSync(FILE, "utf8"));
-  if (list === null) fail("web/data/no-rfid.json is not a well-formed list; fix or delete it first.");
+  if (list === null) throw new Error("web/data/no-rfid.json is not a well-formed list; fix or delete it first.");
   return list;
+}
+
+function readCurrent() {
+  try {
+    return currentList();
+  } catch (e) {
+    fail(String(e.message || e));
+  }
+}
+
+/** What turning {@code current} (a parsed list or null) into the ids of {@code ids} changes. */
+export function plan(current, ids) {
+  const next = new Set(ids);
+  const before = current === null ? new Set() : current.ids;
+  const added = [...next].filter((id) => !before.has(id)).sort((a, b) => a - b);
+  const removed = [...before].filter((id) => !next.has(id)).sort((a, b) => a - b);
+  return { next, added, removed, repeated: ids.length - next.size, changed: current === null || added.length + removed.length > 0 };
+}
+
+/** Writes the file for {@code next} (a Set of ids) one rev above {@code current}; returns the rev. */
+export function writeList(current, next, date) {
+  const rev = current === null ? 1 : current.rev + 1;
+  const text = format(rev, date || today(), next);
+  if (parse(text) === null) throw new Error("internal error: the new file does not read back");
+  fs.mkdirSync(path.dirname(FILE), { recursive: true });
+  fs.writeFileSync(FILE, text);
+  return rev;
 }
 
 /** Product ids of the first column; throws on a line that is neither an id, empty nor the header. */
@@ -48,7 +77,8 @@ export function readIds(text) {
   return ids;
 }
 
-function today() {
+/** Today as yyyy-mm-dd in the time zone of the machine (the workflow sets TZ to Vietnam time). */
+export function today() {
   const d = new Date();
   const pad = (n) => (n < 10 ? "0" + n : "" + n);
   return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate());
@@ -69,20 +99,18 @@ function main(argv) {
   } catch (e) {
     fail(String(e.message || e));
   }
-  const next = new Set(ids);
-  if (next.size !== ids.length) console.log("note: " + (ids.length - next.size) + " repeated id(s) in the input, counted once");
-  const before = current === null ? new Set() : current.ids;
-  const added = [...next].filter((id) => !before.has(id)).sort((a, b) => a - b);
-  const removed = [...before].filter((id) => !next.has(id)).sort((a, b) => a - b);
-  if (current !== null && added.length === 0 && removed.length === 0) {
+  const { next, added, removed, repeated, changed } = plan(current, ids);
+  if (repeated > 0) console.log("note: " + repeated + " repeated id(s) in the input, counted once");
+  if (!changed) {
     console.log("no change: " + current.count + " products, rev " + current.rev);
     return;
   }
-  const rev = current === null ? 1 : current.rev + 1;
-  const text = format(rev, today(), next);
-  if (parse(text) === null) fail("internal error: the new file does not read back");
-  fs.mkdirSync(path.dirname(FILE), { recursive: true });
-  fs.writeFileSync(FILE, text);
+  let rev;
+  try {
+    rev = writeList(current, next);
+  } catch (e) {
+    fail(String(e.message || e));
+  }
   console.log("written: rev " + rev + ", " + next.size + " products");
   console.log("added (" + added.length + "): " + added.join(" "));
   console.log("removed (" + removed.length + "): " + removed.join(" "));

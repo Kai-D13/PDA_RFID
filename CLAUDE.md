@@ -21,9 +21,14 @@ những gì đã/chưa kiểm chứng và backlog. Tóm tắt API ở `docs/API.
   không giấu được file: APK có khóa Nextwaves chỉ đăng (`--with-key`) khi người dùng đồng ý cho đúng lần
   đăng đó. Đọc `docs/HANDOFF.md` mục 2i trước khi đăng.
 - **Danh sách không dán tem RFID:** một file `web/data/no-rfid.json` cho cả hai app (PDA đóng gói làm asset
-  và tự tải lại từ GitHub Pages; web đọc khi mở). Chỉ sửa bằng `tools/no_rfid_update.mjs`, chỉ chứa product
-  ID (không tên). Đổi quy tắc đọc file thì sửa cả `NoTagList.java` lẫn `web/js/notag.js` và thêm ca vào
-  `web/test/fixtures/notag-cases.json` (cả hai bên cùng chạy bộ ca này).
+  và tự tải lại từ GitHub Pages; web đọc khi mở). Chỉ chứa product ID (không tên), không sửa tay. Từ
+  15/12/2026 file **tự đồng bộ mỗi giờ từ Google Sheet của người dùng** (workflow `no-rfid-sync.yml` chạy
+  `tools/no_rfid_sync.mjs`, bot tự commit file và đưa trang lên): thấy commit "Danh sách không dán tem: rev
+  N ..." của `github-actions[bot]` là bình thường, `git pull` trước khi làm việc. **Link sheet chỉ nằm
+  trong secret `NO_RFID_SHEET_URL`** (link mở được cả file báo cáo): không ghi vào repo, không in ra log.
+  Cập nhật bằng tay vẫn được với `tools/no_rfid_update.mjs`. Đổi quy tắc đọc file thì sửa cả
+  `NoTagList.java` lẫn `web/js/notag.js` và thêm ca vào `web/test/fixtures/notag-cases.json` (cả hai bên
+  cùng chạy bộ ca này).
 - **Java thuần, không AndroidX, không lambda / method reference / stream / `String.join`
   kiểu Java 8 API mới.** `build_apk.sh` dex bằng `dx` với `--min-sdk-version=21`, không hỗ trợ
   `invokedynamic`. Dùng anonymous class. Chỉ dùng API Android ≤ 21, hoặc bọc `Build.VERSION.SDK_INT`.
@@ -61,8 +66,9 @@ tools/build_win.sh                   # test + APK ký khóa release;  `tools/bui
 Không có Gradle/SDK thì chạy test thủ công như mục "Test" trong `docs/HANDOFF.md`.
 
 ```bash
-# Danh sách không dán tem đổi (sheet của người dùng): dán cột product_id vào, rồi commit + push
-node tools/no_rfid_update.mjs <file.txt | ->     # --check: chỉ kiểm file hiện có
+# Danh sách không dán tem: tự đồng bộ từ sheet mỗi giờ (GitHub Actions). Chạy tay khi cần:
+NO_RFID_SHEET_URL=<link sheet> node tools/no_rfid_sync.mjs --dry-run   # xem sheet khác file chỗ nào, không ghi
+node tools/no_rfid_update.mjs <file.txt | ->     # dán cột product_id, rồi commit + push; --check: chỉ kiểm file
 
 # Đăng APK lên trang tải (đã `prepare` một lần trên máy build; ghi mục "## <phiên bản>" vào CHANGELOG.md trước)
 node tools/publish_apk.mjs check                 # kiểm APK + xem trước trang, không tải lên

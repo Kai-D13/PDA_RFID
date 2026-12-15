@@ -4,3 +4,6 @@ web/**/*.png binary
 web/**/*.wasm binary
 tools/web_serve.mjs text eol=lf
 .github/workflows/pages.yml text eol=lf
+# web/test/sync.test.mjs reads these two as text and its patterns expect LF.
+.github/workflows/no-rfid-sync.yml text eol=lf
+tools/no_rfid_sync.mjs text eol=lf
