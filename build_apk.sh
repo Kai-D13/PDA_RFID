@@ -11,8 +11,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION_NAME="1.5.0"
-VERSION_CODE=9
+VERSION_NAME="1.6.0"
+VERSION_CODE=10
 MIN_SDK=21
 TARGET_SDK=34
 PACKAGE="com.buymed.rfidtag"
@@ -53,11 +53,13 @@ fi
 sed "s|<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">|<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" package=\"$PACKAGE\">|" \
   app/src/main/AndroidManifest.xml > "$OUT/res-manifest/AndroidManifest.xml"
 
+# web/data is a second assets folder: no-rfid.json, the list both apps read (NoTagStore).
 echo ">> aapt package"
 aapt package -f -m \
   -M "$OUT/res-manifest/AndroidManifest.xml" \
   -S app/src/main/res \
   -A app/src/main/assets \
+  -A web/data \
   -I "$ANDROID_JAR" \
   -J "$OUT/gen" \
   -F "$OUT/app.unaligned.apk" \

@@ -36,12 +36,13 @@ rm -rf "$OUT" && mkdir -p "$OUT"/{gen,classes,test,dex,manifest} dist
 # ---- 1. resources -------------------------------------------------------------------------
 sed "s|<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\">|<manifest xmlns:android=\"http://schemas.android.com/apk/res/android\" package=\"$PACKAGE\">|" \
   app/src/main/AndroidManifest.xml > "$OUT/manifest/AndroidManifest.xml"
+# web/data is a second assets folder: no-rfid.json, the list both apps read (NoTagStore).
 echo ">> aapt2"
 $C/aapt2/aapt2.exe compile --dir app/src/main/res -o "$OUT/res.zip"
 $C/aapt2/aapt2.exe link -o "$OUT/app.apk" -I "$ANDROID_JAR" --manifest "$OUT/manifest/AndroidManifest.xml" \
   --min-sdk-version $MIN_SDK --target-sdk-version $TARGET_SDK \
   --version-code "$VERSION_CODE" --version-name "$VERSION_NAME" \
-  -A app/src/main/assets -0 dat --java "$OUT/gen" "$OUT/res.zip"
+  -A app/src/main/assets -A web/data -0 dat --java "$OUT/gen" "$OUT/res.zip"
 
 # ---- 2. compile, no invokedynamic (the Linux script dexes with dx, which cannot take it) --
 echo ">> javac"
@@ -52,7 +53,7 @@ if find "$OUT/classes" -name '*.class' -print0 | xargs -0 "$J/javap" -c -p 2>/de
   echo "invokedynamic found: a lambda, method reference or string concat slipped in"; exit 1
 fi
 [ -f "$OUT/classes/com/buymed/rfidtag/BuiltinKeys.class" ] \
-  && echo "   BuiltinKeys present: this APK carries the Nextwaves key, do not publish it" \
+  && echo "   BuiltinKeys present: this APK may carry the Nextwaves key; publish only with tools/publish_apk.mjs" \
   || echo "   no BuiltinKeys: the APK has no built-in Nextwaves key"
 
 # ---- 3. unit tests (android.jar last: its org.json / xmlpull are stubs) -------------------

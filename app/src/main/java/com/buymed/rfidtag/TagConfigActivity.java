@@ -63,6 +63,9 @@ public class TagConfigActivity extends Activity {
     private int generation;
     /** A failed load can be repeated by touching the status line. */
     private boolean canRetry;
+    /** Same words as the web app (web/js/view.js NO_TAG_NOTE). */
+    static final String NO_TAG_NOTE = "Sản phẩm này nằm trong danh sách không dán tem RFID. "
+            + "App vẫn báo KHÔNG DÁN TEM dù cấu hình ở đây là gì.";
 
     @Override
     protected void onCreate(Bundle state) {
@@ -407,7 +410,8 @@ public class TagConfigActivity extends Activity {
                         cfg = reply.value;
                         selType = cfg.typeTag;
                         selUnit = cfg.selectedUnit();
-                        showStatus("", false, false);
+                        // On the list of products without a label: say so; saving stays possible.
+                        showStatus(app.noTag().contains(productId) ? NO_TAG_NOTE : "", false, false);
                         renderEditor();
                     }
                 });

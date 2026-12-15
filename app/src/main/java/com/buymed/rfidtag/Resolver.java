@@ -59,10 +59,21 @@ public final class Resolver {
     /** Counts saves from the tag screen, so the main screen knows its result may be outdated. */
     private volatile int tagEdits;
 
+    /** Shown with a result when the list of products without a label could not be read at all. */
+    static final String NO_TAG_LIST_MISSING = "Chưa đọc được danh sách không dán tem.";
+
+    /** Products that get no RFID label; null = no such list (tests). */
+    private final NoTagStore noTag;
+
     public Resolver(ProductRepository repo, ScanCache cache, Settings settings) {
+        this(repo, cache, settings, null);
+    }
+
+    Resolver(ProductRepository repo, ScanCache cache, Settings settings, NoTagStore noTag) {
         this.repo = repo;
         this.cache = cache;
         this.settings = settings;
+        this.noTag = noTag;
     }
 
     public LookupResult resolve(String raw) {
@@ -175,6 +186,15 @@ public final class Resolver {
 
         r.productId = pid;
         Product local = repo.get(pid);
+        // The list of products without a label wins over every tag source below (Circa, the local
+        // table, and the Buymed API, which answers "tem gập" by default); Circa is not even asked.
+        NoTagList none = noTag != null ? noTag.list() : null;
+        if (markIfListed(r, none)) {
+            r.productName = local != null && !local.name.isEmpty() ? local.name
+                    : circa != null ? circa.productName : api != null ? api.productName : null;
+            r.elapsedMs = System.currentTimeMillis() - start;
+            return r;
+        }
         CircaClient.TagConfig cfg = effectiveTagConfig(pid, false);
         if (applyTag(r, cfg, local, settings.circaClientId())) {
             r.productName = local != null && !local.name.isEmpty() ? local.name
@@ -211,8 +231,31 @@ public final class Resolver {
                 r.warning = "Circa chưa cấu hình tem cho sản phẩm này; đang hiện theo dữ liệu local.";
             }
         }
+        if (noTag != null && none == null) {
+            r.warning = (r.warning != null ? r.warning + " " : "") + NO_TAG_LIST_MISSING;
+        }
         r.elapsedMs = System.currentTimeMillis() - start;
         return r;
+    }
+
+    /**
+     * True, with {@code r} marked KHÔNG DÁN TEM, when its product is on {@code list}; false (and
+     * {@code r} untouched) when it is not, or there is no list.
+     */
+    static boolean markIfListed(LookupResult r, NoTagList list) {
+        if (list == null || r.productId < 0 || !list.contains(r.productId)) return false;
+        applyNoTag(r, list.sourceLabel());
+        return true;
+    }
+
+    /** Marks {@code r} as a product that gets no RFID label; {@code source} names the list and its date. */
+    static void applyNoTag(LookupResult r, String source) {
+        r.status = LookupResult.NO_TAG;
+        r.tagType = null;
+        r.rfidUnit = null;
+        r.localTag = null;
+        r.warning = null;
+        r.tagSource = source;
     }
 
     // ------------------------------------------------------------------ tag configuration on Circa
@@ -269,9 +312,12 @@ public final class Resolver {
 
     /**
      * Puts Circa's tag type and RFID unit on the result. False (nothing changed) when
-     * {@code cfg} has no tag type; the caller then keeps what the local table says.
+     * {@code cfg} has no tag type; the caller then keeps what the local table says. Also false
+     * for a result already marked KHÔNG DÁN TEM: the list decides there, not Circa (a refresh or a
+     * save on the tag screen must not turn it back into a tag type).
      */
     static boolean applyTag(LookupResult r, CircaClient.TagConfig cfg, Product local, long clientId) {
+        if (r.status == LookupResult.NO_TAG) return false;
         if (cfg == null || !cfg.hasTag()) return false;
         String unit = cfg.unitLabel();
         r.tagType = cfg.typeTag;

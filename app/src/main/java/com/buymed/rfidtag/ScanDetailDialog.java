@@ -158,7 +158,8 @@ final class ScanDetailDialog {
         GradientDrawable bg = (GradientDrawable) head.getBackground().mutate();
         bg.setColor(r.color());
         tag.setText(r.headline());
-        unit.setText(r.rfidUnit != null ? "Dán tem trên: " + r.rfidUnit.toUpperCase(Locale.ROOT)
+        unit.setText(r.status == LookupResult.NO_TAG ? LookupResult.NO_TAG_SUB
+                : r.rfidUnit != null ? "Dán tem trên: " + r.rfidUnit.toUpperCase(Locale.ROOT)
                 : r.status == LookupResult.ERROR ? "Quét lúc " + DateFmt.time(r.time) : "");
         unit.setVisibility(unit.getText().length() > 0 ? View.VISIBLE : View.GONE);
 
@@ -192,11 +193,13 @@ final class ScanDetailDialog {
         row("Đơn vị trên QR", r.qrUnit, false);
         if (r.isTag() || r.status == LookupResult.UNCONFIGURED) {
             row("Loại tem", CircaClient.tagLabel(r.tagType), false);
+        } else if (r.status == LookupResult.NO_TAG) {
+            row("Loại tem", "Không dán tem", false);
         }
         String rfid = r.rfidUnit;
         // With Circa's tag configuration on the result the unit is already Circa's.
-        CircaClient.Unit cu = r.detail != null && (r.tagSource == null || !r.tagSource.startsWith("Circa"))
-                ? r.detail.rfidUnit() : null;
+        CircaClient.Unit cu = r.detail != null && r.status != LookupResult.NO_TAG
+                && (r.tagSource == null || !r.tagSource.startsWith("Circa")) ? r.detail.rfidUnit() : null;
         if (cu != null && (rfid == null || !rfid.equalsIgnoreCase(cu.name))) {
             rfid = (rfid != null ? rfid + " · " : "") + "Circa: " + cu.name;
         }

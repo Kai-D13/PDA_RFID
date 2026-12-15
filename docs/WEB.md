@@ -17,6 +17,8 @@ trình duyệt gọi thẳng (đã kiểm preflight thật 05/12/2026, và đã 
   dưới), lưu trong `localStorage` của máy đó.
 - Không có bảng sản phẩm đóng gói và không có service worker: mã QR không chứa product ID nên bản web
   luôn cần mạng; loại tem đọc thẳng từ cấu hình tem của Circa mỗi lần quét (nhớ 10 phút mỗi sản phẩm).
+  Ngoại lệ duy nhất (từ web 0.2.0): danh sách sản phẩm không dán tem `web/data/no-rfid.json`, một file
+  nhỏ chỉ có product ID, dùng chung với app PDA.
 - Không đổi URL / hash khi trang đang chạy (iOS có thể thu lại quyền camera khi hash đổi).
 - Chạy trên mọi điện thoại, không chỉnh riêng cho một đời máy: tính năng như phóng to chỉ dùng khi máy
   báo có.
@@ -36,7 +38,9 @@ trình duyệt gọi thẳng (đã kiểm preflight thật 05/12/2026, và đã 
 | `web/js/settings.js` | Cài đặt lưu trên máy (như `Settings.java`), đọc / tạo link cài đặt |
 | `web/js/circa.js`, `nextwaves.js`, `qrparser.js` | Viết lại `CircaClient`, `NextwavesClient`, `QrParser` với cùng tên hàm và cùng kết quả |
 | `web/js/scanner.js` | Nạp bộ đọc mã, vòng quét camera, chống đọc lặp, vùng cắt |
-| `web/js/feedback.js` | Tiếng bíp bằng Web Audio: `single` (tem thường), `double` (tem gập), `error`, `ack` |
+| `web/js/notag.js` | Danh sách sản phẩm không dán tem (như `NoTagList.java` + `NoTagStore.java`): đọc `data/no-rfid.json` của chính trang, giữ bản tốt gần nhất trong `localStorage` |
+| `web/data/no-rfid.json` | Danh sách đó. Chỉ sửa bằng `tools/no_rfid_update.mjs`; app PDA đóng gói cùng file này |
+| `web/js/feedback.js` | Tiếng bíp bằng Web Audio: `single` (tem thường), `double` (tem gập), `triple` (không dán tem), `error`, `ack` |
 | `web/vendor/zxing-wasm/` | Thư viện đọc mã zxing-wasm 3.1.8 (MIT), chép nguyên từ npm, không sửa |
 | `web/camera-test.html` | Trang thử camera (đo, gửi khung hình về máy build khi đọc trượt) |
 | `web/test/` | Test chạy bằng Node |
@@ -71,6 +75,15 @@ trình duyệt gọi thẳng (đã kiểm preflight thật 05/12/2026, và đã 
   đoán** theo bảng cũ. Chỉ hiện "CHƯA CẤU HÌNH" khi mọi danh sách cần hỏi (của chuỗi, rồi Global) đều đã
   trả lời và không có loại tem. Một lần gọi hỏng không chặn các sản phẩm khác: sản phẩm chưa có trong bộ
   nhớ tạm vẫn được hỏi lại ngay ở lần quét sau.
+- **Sản phẩm không dán tem (từ web 0.2.0, 15/12/2026):** sản phẩm có trong `data/no-rfid.json` hiện thẻ
+  tím **KHÔNG DÁN TEM** ("Sản phẩm này không dán tem RFID"), 3 tiếng bíp ngắn + rung, chip lịch sử "KHÔNG
+  DÁN", bộ đếm có mục "Không dán". Danh sách thắng cấu hình tem của Circa và không hỏi Circa về loại tem
+  cho sản phẩm đó; tồn kho, Tồn NW, Parent QR vẫn như cũ. Trang đọc danh sách khi mở (`cache:
+  "no-store"`), đọc lại sau mỗi giờ nếu còn mở; lần quét đầu chờ danh sách tối đa 8 giây. Chưa từng đọc
+  được danh sách (kể cả bản lưu trong máy) thì kết quả kèm cảnh báo "Chưa tải được danh sách không dán
+  tem." LÀM MỚI và lưu ở màn sửa tem không đổi trạng thái này; màn sửa tem hiện một dòng nhắc, vẫn lưu
+  được. Cài đặt có dòng "DS không dán tem: 55 SP · cập nhật dd/MM/yyyy". Quy tắc đọc file giống hệt app
+  PDA (cùng bộ ca thử `web/test/fixtures/notag-cases.json`).
 - Cấu hình tem của chuỗi (Client) và Global được hỏi song song cho nhanh; chuỗi có thì dùng của chuỗi.
 - Không có: API Buymed dự phòng, nhập file, đồng bộ Global, chế độ không mạng.
 - **Màn sửa cấu hình tem ("Quản lý tem RFID", từ 05/12/2026): chỗ duy nhất bản web GHI lên Circa.** Mở
@@ -106,6 +119,7 @@ trình duyệt gọi thẳng (đã kiểm preflight thật 05/12/2026, và đã 
 ## Lệnh
 
 ```bash
+node tools/no_rfid_update.mjs <file | ->   # cập nhật danh sách không dán tem từ cột product_id (--check: chỉ kiểm)
 node --test web/test/*.test.mjs     # toàn bộ test bản web (đưa thư mục thay cho mẫu *.test.mjs sẽ lỗi trên Node 24)
 node tools/web_serve.mjs 8080       # http://localhost:8080/  (thêm ?demo=1 để xem dữ liệu mẫu)
 ```
@@ -118,6 +132,20 @@ node tools/web_serve.mjs 8080       # http://localhost:8080/  (thêm ?demo=1 đ�
 Push lên `main` có thay đổi trong `web/` thì `pages.yml` chạy test, quét khóa rồi đưa lên Pages; pull
 request đụng `web/` chỉ chạy test và quét khóa. Cần bật một lần: repo Settings → Pages → Source: **GitHub
 Actions**. Thay đổi chỉ đụng `web/` không build lại APK. `.gitattributes` giữ LF cho `web/` (test có kiểm).
+
+## Đã kiểm và chưa kiểm: web 0.2.0 (15/12/2026)
+
+- Test Node đạt hết (số bài ở báo cáo bàn giao của ngày này; thêm `notag.test.mjs`, `publish.test.mjs` và các
+  bài NO_TAG trong `resolver`, `view`, `controller`, `feedback`). Bộ ca đọc file dùng chung với JUnit của PDA.
+- 55 ID trong `web/data/no-rfid.json` khớp tab `List sku không dán RFID` của sheet (đọc lại 15/12/2026).
+- **Chạy module thật với Circa thật (chỉ đọc, bằng Node, danh sách lấy từ máy chủ thử tại chỗ):** ID `16731`
+  và `2001719` → KHÔNG DÁN TEM, màu `#6A1B9A`, bíp `triple`, **không có cuộc gọi cấu hình tem nào**; ID `4751`
+  (ngoài danh sách) → TEM GẬP · HỘP theo Circa Client 1 như trước. Cùng ngày Circa Global đang ghi 41 / 55
+  sản phẩm của danh sách là tem thường, 11 là tem gập: không có danh sách thì app báo sai.
+- Trang `?demo=1` trên Edge chạy ẩn, khổ 390 px: mẫu "Không dán tem" hiện thẻ tím, dòng phụ, chip "KHÔNG
+  DÁN", bộ đếm 4 mục; không tràn ngang, không lỗi trong console. Chữ KHÔNG DÁN TEM xuống 2 dòng ở khổ này.
+- **Chưa thử:** trên điện thoại thật (tiếng 3 bíp, rung, camera quét mã thật của một sản phẩm trong danh
+  sách); file danh sách trên GitHub Pages (chỉ có sau khi push); trang mở sẵn qua đêm có đọc lại danh sách.
 
 ## Đã kiểm và chưa kiểm (05/12/2026)
 
@@ -166,6 +194,12 @@ Actions**. Thay đổi chỉ đụng `web/` không build lại APK. `.gitattribu
 - **Chưa thử:** Android, mở từ Màn hình chính
   (bộ nhớ có tách khỏi Safari không, có hỏi lại quyền camera không), mặc định 2x, máy không cho web phóng
   to, 4K, tiếng bíp trên Android và sau khi app ra nền rồi quay lại, trang được khôi phục bằng nút Quay
-  lại, triển khai GitHub Pages (chưa push; tên các action lấy theo bản phát hành mới nhất ngày 05/12).
+  lại.
+- **Bản trên GitHub Pages (05/12/2026, commit `19ef688`):** lần chạy đầu của `pages.yml` đạt phần test và
+  quét khóa nhưng dừng ở `configure-pages` vì repo chưa bật Pages; bật Source = GitHub Actions rồi chạy lại
+  thì lên. 24 file trên `https://kai-d13.github.io/PDA_RFID/` giống hệt bản commit, thư mục `test/` không
+  được đưa lên, http tự chuyển sang https. Chạy lại cả luồng trên Edge chạy ẩn (camera giả, khóa thật, chỉ
+  đọc) với trang thật: link cài đặt, chọn kho, quét `1794363702000C11` ra TEM GẬP · gói sau 1,3 giây, tồn
+  POS, tồn NW, Parent QR, popup, lịch sử tồn kho; không lỗi console. Chưa ai thử bản này trên điện thoại.
 - Mỗi cuộc gọi API từ trình duyệt có thêm một lượt hỏi trước (preflight) do máy chủ yêu cầu, nên web chậm
   hơn app PDA một nhịp mạng ở mỗi địa chỉ mới.

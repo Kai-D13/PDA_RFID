@@ -87,6 +87,25 @@
             android:singleLine="true"
             android:textColor="#FFFFFF"
             android:textSize="14sp" />
+
+        <!-- Shown only while a newer APK is published (UpdateChecker); a tap opens the download page. -->
+        <TextView
+            android:id="@+id/update_bar"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginRight="8dp"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/bg_update"
+            android:ellipsize="end"
+            android:gravity="center_vertical"
+            android:minHeight="40dp"
+            android:paddingLeft="12dp"
+            android:paddingRight="12dp"
+            android:singleLine="true"
+            android:textColor="#3A2A00"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            android:visibility="gone" />
     </LinearLayout>
 
     <!-- Scan field: keyboard-wedge scanners type into it (it must stay focusable). Small, with only

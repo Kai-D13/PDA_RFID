@@ -38,6 +38,14 @@ public final class Settings {
     private static final String K_SYNC_WALK = "sync_walk_at";
     private static final String K_SYNC_MSG = "sync_msg";
     private static final String K_SYNC_FAILED = "sync_failed";
+    /** List of products without a label: last good download / last attempt (ms). */
+    private static final String K_NOTAG_AT = "notag_at";
+    private static final String K_NOTAG_TRY = "notag_try_at";
+    /** App update check: last answer / last attempt (ms) and the newest version it reported. */
+    private static final String K_UPDATE_AT = "update_at";
+    private static final String K_UPDATE_TRY = "update_try_at";
+    private static final String K_UPDATE_CODE = "update_code";
+    private static final String K_UPDATE_NAME = "update_name";
 
     private final SharedPreferences sp;
 
@@ -72,12 +80,22 @@ public final class Settings {
 
     /** Nextwaves key compiled into this build (gitignored BuiltinKeys), or "" (CI, fresh clones). */
     static final String BUILTIN_NW_KEY = builtinKey("com.buymed.rfidtag.BuiltinKeys");
+    /**
+     * Address of the version file of the published APK (BuiltinKeys.UPDATE_URL), or "" when this
+     * build has none: the published APK carries the Nextwaves key, so its address stays out of the
+     * public repo like the key itself. See {@link UpdateChecker}.
+     */
+    static final String BUILTIN_UPDATE_URL = builtinField("com.buymed.rfidtag.BuiltinKeys", "UPDATE_URL");
 
-    /** Reflection, so the code compiles whether or not the local-only key class exists. */
     static String builtinKey(String className) {
+        return headerSafe(builtinField(className, "NW_KEY"));
+    }
+
+    /** Reflection, so the code compiles whether or not the local-only class (or the field) exists. */
+    static String builtinField(String className, String field) {
         try {
-            Object v = Class.forName(className).getField("NW_KEY").get(null);
-            return v instanceof String ? headerSafe((String) v) : "";
+            Object v = Class.forName(className).getField(field).get(null);
+            return v instanceof String ? ((String) v).trim() : "";
         } catch (Exception e) {
             return "";
         } catch (LinkageError e) {
@@ -180,6 +198,21 @@ public final class Settings {
                 .putBoolean(K_SYNC_FAILED, true);
         if (retrySoon) e.putLong(K_SYNC_TRY, 0);
         e.apply();
+    }
+
+    public long noTagAt() { return sp.getLong(K_NOTAG_AT, 0); }
+    public long noTagTryAt() { return sp.getLong(K_NOTAG_TRY, 0); }
+    public void noTagAttempt(long at) { sp.edit().putLong(K_NOTAG_TRY, at).apply(); }
+    public void noTagDone(long at) { sp.edit().putLong(K_NOTAG_AT, at).apply(); }
+
+    public long updateAt() { return sp.getLong(K_UPDATE_AT, 0); }
+    public long updateTryAt() { return sp.getLong(K_UPDATE_TRY, 0); }
+    /** versionCode / versionName of the newest published APK the last check saw; 0 / "" = never checked. */
+    public int updateCode() { return sp.getInt(K_UPDATE_CODE, 0); }
+    public String updateName() { return sp.getString(K_UPDATE_NAME, ""); }
+    public void updateAttempt(long at) { sp.edit().putLong(K_UPDATE_TRY, at).apply(); }
+    public void updateDone(long at, int code, String name) {
+        sp.edit().putLong(K_UPDATE_AT, at).putInt(K_UPDATE_CODE, code).putString(K_UPDATE_NAME, name == null ? "" : name).apply();
     }
 
     /** NW Authorization header; a bare key gets the "Bearer " scheme. */

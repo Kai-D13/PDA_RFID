@@ -12,8 +12,18 @@ những gì đã/chưa kiểm chứng và backlog. Tóm tắt API ở `docs/API.
   file tài liệu API nội bộ dạng HTML (có chứa token production), email/thông tin cá nhân.
 - **Khóa Nextwaves nhúng lúc build (từ v1.2.0):** nằm trong
   `app/src/main/java/com/buymed/rfidtag/BuiltinKeys.java` (gitignored, đọc bằng reflection; thiếu file
-  vẫn build được, app dùng khóa từ QR). APK build trên máy có file này **chứa khóa** → `dist/*.apk`
-  đã gitignore; **không** `git add -f`, không đưa APK mới lên GitHub/Release. Chép APK qua USB.
+  vẫn build được, app dùng khóa từ QR). File này từ v1.6.0 còn giữ `UPDATE_URL` (địa chỉ `version.json`
+  của trang tải). APK build trên máy có file này **chứa khóa** → `dist/*.apk` đã gitignore; **không**
+  `git add -f`, không đưa APK lên GitHub/Release/repo.
+- **Đăng APK cho PDA cập nhật (từ v1.6.0):** chỉ bằng `tools/publish_apk.mjs`, lên thư mục Cloud Storage
+  ghi ở `.build-cache/update/`. **Tên bucket, tên thư mục, link trang tải, ảnh QR không commit, không ghi
+  vào tài liệu trong repo, không in ra.** Bucket đó **liệt kê công khai được**, nên tên thư mục khó đoán
+  không giấu được file: APK có khóa Nextwaves chỉ đăng (`--with-key`) khi người dùng đồng ý cho đúng lần
+  đăng đó. Đọc `docs/HANDOFF.md` mục 2i trước khi đăng.
+- **Danh sách không dán tem RFID:** một file `web/data/no-rfid.json` cho cả hai app (PDA đóng gói làm asset
+  và tự tải lại từ GitHub Pages; web đọc khi mở). Chỉ sửa bằng `tools/no_rfid_update.mjs`, chỉ chứa product
+  ID (không tên). Đổi quy tắc đọc file thì sửa cả `NoTagList.java` lẫn `web/js/notag.js` và thêm ca vào
+  `web/test/fixtures/notag-cases.json` (cả hai bên cùng chạy bộ ca này).
 - **Java thuần, không AndroidX, không lambda / method reference / stream / `String.join`
   kiểu Java 8 API mới.** `build_apk.sh` dex bằng `dx` với `--min-sdk-version=21`, không hỗ trợ
   `invokedynamic`. Dùng anonymous class. Chỉ dùng API Android ≤ 21, hoặc bọc `Build.VERSION.SDK_INT`.
@@ -42,12 +52,24 @@ tools/build_win.sh                   # test + APK ký khóa release;  `tools/bui
 # (.github/workflows/build.yml, mỗi push/PR vào main); chưa thử trên Windows / Android Studio
 ./gradlew assembleRelease            # Windows: .\gradlew.bat assembleRelease
 
-# Test logic (JUnit4): QrParser, ProductStore, TableImporter (CSV/XLSX), ApiClient.parse, CircaClient
+# Test logic (JUnit4): QrParser, ProductStore, TableImporter (CSV/XLSX), ApiClient.parse, CircaClient,
+# danh sách không dán tem (NoTagTest), kiểm tra bản mới (UpdateTest)
 # (file Excel hiện tại: loai_tem_rfid_global_san_pham.xlsx; test so từng SP với assets/products.dat)
 ./gradlew test -Prfid.xlsx=/path/loai_tem_rfid_global_san_pham.xlsx
 ```
 
 Không có Gradle/SDK thì chạy test thủ công như mục "Test" trong `docs/HANDOFF.md`.
+
+```bash
+# Danh sách không dán tem đổi (sheet của người dùng): dán cột product_id vào, rồi commit + push
+node tools/no_rfid_update.mjs <file.txt | ->     # --check: chỉ kiểm file hiện có
+
+# Đăng APK lên trang tải (đã `prepare` một lần trên máy build; ghi mục "## <phiên bản>" vào CHANGELOG.md trước)
+node tools/publish_apk.mjs check                 # kiểm APK + xem trước trang, không tải lên
+node tools/publish_apk.mjs publish               # tải lên; APK có khóa cần --with-key (xem quy tắc trên)
+```
+
+Thay đổi người dùng PDA thấy được ghi `CHANGELOG.md` (gốc repo): trang tải lấy "Bản này có gì mới" từ đó.
 
 ## Bản web cho điện thoại (`web/`, từ 05/12/2026)
 

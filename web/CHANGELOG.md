@@ -2,9 +2,18 @@
 
 Mỗi thay đổi người dùng thấy được ghi vào đây, bản mới ở trên.
 
-## Chưa phát hành
+## Đã phát hành
 
-### web 0.1.0: app đầy đủ (05/12/2026)
+### web 0.2.0: sản phẩm không dán tem (15/12/2026, lên GitHub Pages cùng ngày)
+
+- Quét sản phẩm thuộc danh sách không dán tem RFID: hiện thẻ tím **KHÔNG DÁN TEM**, 3 tiếng bíp ngắn và
+  rung, không còn hiện tem thường / tem gập. Lịch sử ghi "KHÔNG DÁN", bộ đếm có thêm mục "Không dán".
+- Popup ghi "Loại tem: Không dán tem" và ngày cập nhật của danh sách. Tồn kho, Tồn NW, Parent QR như cũ.
+- Danh sách tự cập nhật: trang đọc lại mỗi lần mở và mỗi giờ khi đang mở. Cài đặt có dòng "DS không dán
+  tem" cho biết số sản phẩm và ngày cập nhật.
+- Màn sửa cấu hình tem nhắc khi sản phẩm thuộc danh sách này.
+
+### web 0.1.0: app đầy đủ (05/12/2026, lên GitHub Pages cùng ngày)
 
 - Mở link cài đặt do quản lý gửi là dùng được: trang lưu khóa vào máy, báo "Đã cài đặt xong", bấm BẮT ĐẦU
   QUÉT. Những lần sau chỉ cần mở trang. Cũng quét được QR cài đặt của app PDA.

@@ -14,6 +14,11 @@ export const CONFIG = 7;
  * table and must not guess, so the operator is told to scan again.
  */
 export const TAG_UNKNOWN = 8;
+/**
+ * The product is on the list of products that get no RFID label (web/data/no-rfid.json). The
+ * list wins over Circa's tag configuration. Same value as LookupResult.NO_TAG.
+ */
+export const NO_TAG = 9;
 
 /** A new result with the defaults of LookupResult.java. `now` is the scan time in epoch ms. */
 export function LookupResult(now) {

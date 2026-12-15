@@ -84,6 +84,69 @@
         <TextView
             style="@style/Label"
             android:layout_marginTop="22dp"
+            android:text="DANH SÁCH KHÔNG DÁN TEM" />
+
+        <TextView
+            android:id="@+id/s_notag_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textColor="@color/ink"
+            android:textSize="13sp" />
+
+        <Button
+            android:id="@+id/s_notag_now"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Tải lại danh sách ngay" />
+
+        <TextView
+            style="@style/Help"
+            android:text="Sản phẩm trong danh sách này quét ra KHÔNG DÁN TEM, dù Circa cấu hình loại tem nào. App tự tải lại danh sách mỗi 24 giờ khi có mạng; mất mạng thì dùng bản đã tải gần nhất hoặc bản có sẵn trong app. Không cần khóa API." />
+
+        <TextView
+            style="@style/Label"
+            android:layout_marginTop="22dp"
+            android:text="PHIÊN BẢN APP" />
+
+        <TextView
+            android:id="@+id/s_update_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:textColor="@color/ink"
+            android:textSize="13sp" />
+
+        <LinearLayout
+            android:id="@+id/s_update_buttons"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/s_update_check"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Kiểm tra bản mới" />
+
+            <Button
+                android:id="@+id/s_update_open"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Mở trang tải" />
+        </LinearLayout>
+
+        <TextView
+            style="@style/Help"
+            android:text="App tự kiểm tra bản mới mỗi 24 giờ và báo trên màn quét. Cập nhật: mở trang tải, bấm Tải bản cài đặt, mở file vừa tải rồi chọn Cập nhật. Dữ liệu, khóa API và kho đã chọn được giữ nguyên." />
+
+        <TextView
+            style="@style/Label"
+            android:layout_marginTop="22dp"
             android:text="CIRCA POS — TRA MÃ QR, TỒN KHO, ẢNH SẢN PHẨM" />
 
         <TextView

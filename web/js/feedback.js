@@ -6,6 +6,12 @@ const PLANS = {
     { freq: 1800, start: 0, duration: 0.12 },
     { freq: 1800, start: 0.22, duration: 0.12 },
   ],
+  // "Không dán tem": three short low beeps, unlike the one / two high beeps of the tag types.
+  triple: [
+    { freq: 900, start: 0, duration: 0.1 },
+    { freq: 900, start: 0.18, duration: 0.1 },
+    { freq: 900, start: 0.36, duration: 0.1 },
+  ],
   error: [{ freq: 300, start: 0, duration: 0.45 }],
   ack: [{ freq: 1200, start: 0, duration: 0.1 }],
 };

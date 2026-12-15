@@ -10,8 +10,8 @@ android {
         applicationId 'com.buymed.rfidtag'
         minSdk 21
         targetSdk 34
-        versionCode 9
-        versionName '1.5.0'
+        versionCode 10
+        versionName '1.6.0'
     }
 
     // The release key is NOT in the repo. Put it at signing/rfidtag-release.jks (same key as
@@ -40,6 +40,14 @@ android {
 
     androidResources {
         noCompress 'dat'
+    }
+
+    // web/data holds no-rfid.json, the list of products without a label that both apps read:
+    // packed as an asset from where the web app serves it, so there is one copy (NoTagStore).
+    sourceSets {
+        main {
+            assets.srcDirs = ['src/main/assets', '../web/data']
+        }
     }
 
     testOptions {

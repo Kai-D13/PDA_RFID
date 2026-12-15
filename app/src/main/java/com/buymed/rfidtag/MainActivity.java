@@ -30,6 +30,7 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.Locale;
@@ -63,7 +64,7 @@ public class MainActivity extends Activity {
     private RfidApp app;
     private EditText input;
     private TextView dataInfo, modeBadge, storeBar, resultTag, resultSub, productName, idQr, parentLine, lotLine, skuLine,
-            stockMeta, nwMeta, warnText, moreHint, counters;
+            stockMeta, nwMeta, warnText, moreHint, counters, updateBar;
     private View resultCard, productPanel, stockBox, historyBtn;
     /** "Theo lô": every lot of a product looked up by id (a scanned QR names its own lot). */
     private LinearLayout lotBox;
@@ -78,7 +79,7 @@ public class MainActivity extends Activity {
     private ListView list;
     private HistoryAdapter adapter;
     private final ArrayList<LookupResult> history = new ArrayList<LookupResult>();
-    private int cntThuong, cntGap, cntOther;
+    private int cntThuong, cntGap, cntNone, cntOther;
     /** Scan resolution; kept apart from {@link #net} so a slow stock call never delays the tag type. */
     private ExecutorService exec;
     /** Stock + product details. */
@@ -104,15 +105,25 @@ public class MainActivity extends Activity {
     private boolean keyboardShown;
     private BroadcastReceiver scanReceiver;
     private BroadcastReceiver netReceiver;
-    /** How often this screen asks whether the daily sync of the tag table is due. */
+    /**
+     * How often this screen asks whether a daily job is due: the sync of the tag table, the list of
+     * products without a label, the check for a newer APK.
+     */
     static final long SYNC_CHECK_MS = 10 * 60 * 1000;
     private final Runnable syncListener = new Runnable() {
         @Override public void run() { if (!destroyed) refreshHeader(); }
+    };
+    /** A check for a newer APK ended. */
+    private final Runnable updateListener = new Runnable() {
+        @Override public void run() { if (!destroyed) refreshUpdateBar(); }
     };
     private final Runnable syncTick = new Runnable() {
         @Override public void run() {
             if (destroyed) return;
             app.sync().startIfDue();
+            app.noTag().refreshIfDue();
+            app.updates().checkIfDue();
+            refreshUpdateBar();
             ui.removeCallbacks(this);
             ui.postDelayed(this, SYNC_CHECK_MS);
         }
@@ -135,6 +146,10 @@ public class MainActivity extends Activity {
         dataInfo = (TextView) findViewById(R.id.data_info);
         modeBadge = (TextView) findViewById(R.id.mode_badge);
         storeBar = (TextView) findViewById(R.id.store_bar);
+        updateBar = (TextView) findViewById(R.id.update_bar);
+        updateBar.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { openUpdatePage(); }
+        });
         list = (ListView) findViewById(R.id.history);
         // Header views are not children of the list until it lays out: look them up in the header.
         View header = getLayoutInflater().inflate(R.layout.main_header, list, false);
@@ -230,7 +245,7 @@ public class MainActivity extends Activity {
         header.findViewById(R.id.btn_clear).setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 history.clear();
-                cntThuong = cntGap = cntOther = 0;
+                cntThuong = cntGap = cntNone = cntOther = 0;
                 adapter.notifyDataSetChanged();
                 updateCounters();
             }
@@ -256,6 +271,8 @@ public class MainActivity extends Activity {
         input.requestFocus();
         promptStoreIfNeeded();
         app.sync().addListener(syncListener);
+        app.updates().addListener(updateListener);
+        refreshUpdateBar();
         // A PDA stays on this screen all day, so the check repeats; a few seconds' delay lets
         // the table finish loading on a cold start.
         ui.removeCallbacks(syncTick);
@@ -294,6 +311,7 @@ public class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         app.sync().removeListener(syncListener);
+        app.updates().removeListener(updateListener);
         ui.removeCallbacks(syncTick);
         if (scanReceiver != null) {
             try { unregisterReceiver(scanReceiver); } catch (IllegalArgumentException ignored) {}
@@ -443,6 +461,12 @@ public class MainActivity extends Activity {
         lastText = clean;
         lastAt = now;
 
+        // The QR of the download page (printed for updating PDAs): open the page, nothing to look up.
+        if (app.updates().isUpdateLink(clean)) {
+            openUpdatePage();
+            return;
+        }
+
         // A broadcast scanner keeps working while the popup is open; the new scan wins.
         if (historyDialog != null) historyDialog.dismiss();
         if (popup != null) popup.dismiss();
@@ -553,6 +577,7 @@ public class MainActivity extends Activity {
 
         if (r.status == LookupResult.TEM_THUONG) cntThuong++;
         else if (r.status == LookupResult.TEM_GAP) cntGap++;
+        else if (r.status == LookupResult.NO_TAG) cntNone++;
         else if (r.status != LookupResult.CONFIG) cntOther++;
         history.add(0, r);
         while (history.size() > MAX_HISTORY) history.remove(history.size() - 1);
@@ -577,6 +602,8 @@ public class MainActivity extends Activity {
             setCard(r.color(), r.headline(), r.error, false);
         } else if (r.status == LookupResult.CONFIG) {
             setCard(r.color(), r.headline(), r.source, false);
+        } else if (r.status == LookupResult.NO_TAG) {
+            setCard(r.color(), r.headline(), LookupResult.NO_TAG_SUB, false);
         } else {
             setCard(r.color(), r.headline(),
                     r.rfidUnit != null ? "Dán tem trên: " + r.rfidUnit.toUpperCase(Locale.ROOT) : "", true);
@@ -766,6 +793,7 @@ public class MainActivity extends Activity {
                         if (x.detail != null) r.detail = x.detail;
                         if (x.stock != null) r.stock = x.stock;
                         // A forced refresh re-read the tag configuration: it may have been edited.
+                        // (applyTag leaves a KHÔNG DÁN TEM result alone: the list decides there.)
                         if (r.hasProduct() && Resolver.applyTag(r, x.tag, app.repo().get(r.productId),
                                 app.settings().circaClientId())) {
                             // Warnings of resolve() about a missing configuration no longer hold.
@@ -965,6 +993,32 @@ public class MainActivity extends Activity {
     }
 
     private void updateCounters() {
-        counters.setText("Thường " + cntThuong + "  ·  Gập " + cntGap + "  ·  Khác/lỗi " + cntOther);
+        counters.setText(countersText(cntThuong, cntGap, cntNone, cntOther));
+    }
+
+    /**
+     * "Thường 3  ·  Gập 2  ·  Không dán 1  ·  Khác/lỗi 0". The spaces inside an item do not break,
+     * so on a narrow PDA the line wraps between items, never inside one.
+     */
+    static String countersText(int thuong, int gap, int none, int other) {
+        return "Thường\u00A0" + thuong + "  ·  Gập\u00A0" + gap + "  ·  Không\u00A0dán\u00A0" + none
+                + "  ·  Khác/lỗi\u00A0" + other;
+    }
+
+    /** "Có bản mới 1.7.0 · bấm để cập nhật" under the store bar while a newer APK is published. */
+    private void refreshUpdateBar() {
+        String newer = app.updates().available();
+        if (newer == null) {
+            updateBar.setVisibility(View.GONE);
+            return;
+        }
+        updateBar.setText("⬇ Có bản mới " + newer + " · bấm để cập nhật");
+        updateBar.setVisibility(View.VISIBLE);
+    }
+
+    private void openUpdatePage() {
+        if (!app.updates().open(this)) {
+            Toast.makeText(this, "PDA này không có trình duyệt để mở trang tải.", Toast.LENGTH_LONG).show();
+        }
     }
 }

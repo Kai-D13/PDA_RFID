@@ -20,7 +20,11 @@ Khóa Circa (`ck_u_…`) không có trong APK: nạp vào PDA bằng QR cài đ�
 `BuiltinKeys.java` (không có trong repo); APK build từ repo này mà thiếu file đó thì nạp khóa NW bằng QR.
 
 File cài: `dist/rfid-tem-check-<phiên bản>.apk` (1,9 MB, Android 5.0 trở lên, không cần Google Play).
-Từ 1.2.0 APK **không còn trên GitHub** (có khóa Nextwaves): lấy file từ người build, chép qua USB.
+Từ 1.2.0 APK **không còn trên GitHub** (có khóa Nextwaves): lấy file từ người build (chép qua USB), hoặc
+từ 1.6.0 quét mã QR của trang tải do người build đưa (mục 2).
+
+Từ 1.6.0: sản phẩm thuộc **danh sách không dán tem RFID** quét ra **KHÔNG DÁN TEM** (thẻ tím, 3 tiếng
+bíp); danh sách tự cập nhật mỗi 24 giờ. Thay đổi từng bản: [`CHANGELOG.md`](CHANGELOG.md).
 
 Tài liệu cho dev/agent: [`CLAUDE.md`](CLAUDE.md), [`docs/HANDOFF.md`](docs/HANDOFF.md), [`docs/API.md`](docs/API.md).
 
@@ -70,14 +74,19 @@ quét); quét liên tiếp nhiều thùng cùng sản phẩm trong 60 giây thì
 
 ## 2. Cài lên PDA
 
-**Cách 1 — copy file:** chép `rfid-tem-check-<phiên bản>.apk` (hiện là 1.5.0) vào thư mục `Download`
+**Cách 0 — quét mã QR trang tải (từ 1.6.0, tiện nhất):** người build đưa một mã QR (in ra giấy). Quét bằng
+chính app (từ 1.6.0) hoặc bằng app quét mã / camera của PDA → trang tải mở trong trình duyệt → bấm *Tải
+bản cài đặt* → mở file vừa tải → *Cập nhật*. Mã QR dùng mãi cho các bản sau. Khi có bản mới, màn quét
+của app hiện dòng vàng **Có bản mới x.y.z · bấm để cập nhật**; Cài đặt → *PHIÊN BẢN APP* có nút kiểm tra.
+
+**Cách 1 — copy file:** chép `rfid-tem-check-<phiên bản>.apk` (hiện là 1.6.0) vào thư mục `Download`
 của PDA qua USB, mở file bằng ứng dụng Tệp, cho phép "Cài ứng dụng không rõ nguồn gốc" khi máy hỏi.
 APK có khóa Nextwaves nên đừng gửi qua kênh công khai.
 
 **Cách 2 — adb:**
 
 ```bash
-adb install -r dist/rfid-tem-check-1.5.0.apk
+adb install -r dist/rfid-tem-check-1.6.0.apk
 ```
 
 Cập nhật bản mới: cài đè, giữ nguyên dữ liệu và cài đặt (vì cùng khóa ký `signing/rfidtag-release.jks`
@@ -172,6 +181,10 @@ pip install openpyxl
 python3 tools/xlsx_to_tsv.py loai_tem_rfid_global_san_pham.xlsx products.tsv.gz
 ```
 
+**Danh sách không dán tem RFID** (`web/data/no-rfid.json`, dùng chung với bản web): không sửa tay. Dán cột
+`product_id` vào một file rồi chạy `node tools/no_rfid_update.mjs <file>`, sau đó commit + push; PDA tự
+tải bản mới trong vòng 24 giờ (hoặc Cài đặt → *Tải lại danh sách ngay*), bản web nhận ở lần mở trang sau.
+
 **Đổi dữ liệu đóng gói sẵn trong APK:** xuất ra `app/src/main/assets/products.dat`, sửa
 `builtin_data_date` trong `app/src/main/res/values/strings.xml`, tăng `VERSION_CODE`/`versionCode`, build lại.
 
@@ -248,6 +261,10 @@ app/src/main/java/com/buymed/rfidtag/
   DataImporter.java       chọn định dạng file + nhập JSON
   ScanCache.java          SQLite: mã QR → product_id (+ SKU, lô, HSD), lô in → product_id
   ApiClient.java          POST /api/v1/circa/rfid-qr/check (Buymed, dự phòng)
+  NoTagList.java          danh sách sản phẩm không dán tem: đọc file, kiểm, chọn bản mới hơn
+  NoTagStore.java         bản đóng gói + bản tải lại mỗi 24 giờ từ GitHub Pages
+  UpdateChecker.java      kiểm tra bản mới mỗi 24 giờ, mở trang tải (UpdateInfo: đọc version.json)
+  PublicFile.java         GET https cho hai file công khai trên, lịch 24 giờ / 1 giờ
   Settings*.java          cài đặt
   CameraScanActivity.java quét bằng camera (Camera1 + ZXing core)
 app/src/main/assets/products.dat   dữ liệu đóng gói sẵn (gzip TSV)
@@ -255,6 +272,10 @@ tools/xlsx_to_tsv.py               chuyển Excel → dữ liệu app
 tools/config_qr.html               tạo QR cài đặt (khóa Circa / token Buymed), chạy offline
 build_apk.sh                       build APK không cần Android SDK (Linux/WSL)
 tools/build_win.sh, ApkSign.java   build + ký APK trên Windows (Git Bash)
+web/data/no-rfid.json              danh sách không dán tem (asset của APK và dữ liệu của bản web)
+tools/no_rfid_update.mjs           cập nhật danh sách đó từ cột product_id
+tools/publish_apk.mjs              đăng APK + trang tải + version.json (update_page.html, ApkCert.java, QrPng.java)
+CHANGELOG.md                       thay đổi từng bản của app PDA (trang tải lấy "có gì mới" từ đây)
 ```
 
 Viết bằng Java thuần, không dùng AndroidX, chỉ phụ thuộc `com.google.zxing:core`, nên chạy được

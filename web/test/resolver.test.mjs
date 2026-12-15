@@ -2398,6 +2398,158 @@ test("wantsParent: the guard of MainActivity.loadParent", () => {
   assert.equal(R.wantsParent(Object.assign({}, r, { status: L.TAG_UNKNOWN }), false), true);
 });
 
+// ------------------------------------------------------------------ products that get no RFID label
+
+/** What createNoTag gives the resolver, with the list and the loaded flag set by the test. */
+function fakeNoTag(ids, opts) {
+  const o = Object.assign({ loaded: true }, opts || {});
+  const n = {
+    ids: new Set(ids), isLoaded: o.loaded, readyCalls: 0, dueCalls: 0, gate: o.gate || null,
+    ready() { n.readyCalls++; return n.gate ? n.gate.p : Promise.resolve(); },
+    refreshIfDue() { n.dueCalls++; },
+    loaded() { return n.isLoaded; },
+    contains(id) { return n.isLoaded && n.ids.has(Number(id)); },
+    sourceLabel() { return "Danh sách không dán tem · cập nhật 15/12/2026"; },
+  };
+  return n;
+}
+
+test("NO_TAG: the constant is the Java one and is its own status", () => {
+  assert.equal(L.NO_TAG, 9);
+  const all = [L.TEM_THUONG, L.TEM_GAP, L.OTHER_TAG, L.UNCONFIGURED, L.NOT_IN_DATA, L.ERROR, L.CONFIG, L.TAG_UNKNOWN, L.NO_TAG];
+  assert.equal(new Set(all).size, all.length);
+  const r = scanned(L.NO_TAG);
+  assert.equal(L.isTag(r), false);
+  assert.equal(L.hasProduct(r), true, "stock, NW and the parent QR are still shown");
+});
+
+test("resolve: a product on the list is NO_TAG and Circa's tag configuration is not asked", async () => {
+  const noTag = fakeNoTag([1467]);
+  const { srv, resolver } = setup(undefined, undefined, { noTag });
+  const r = await resolver.resolve(CODE_URL);
+  assert.equal(r.status, L.NO_TAG);
+  assert.equal(r.productId, 1467);
+  assert.equal(r.tagType, null);
+  assert.equal(r.rfidUnit, null);
+  assert.equal(r.tagSource, "Danh sách không dán tem · cập nhật 15/12/2026");
+  assert.equal(r.localTag, null);
+  assert.equal(r.warning, null);
+  assert.equal(r.code, CODE);
+  assert.equal(r.sku, "CIRCA.MEK-VIT-001", "the QR lookup still fills the label fields");
+  assert.equal(r.productName, "Vita c glucose mekophar (lốc/46 túi/24 viên)");
+  assert.equal(srv.count("qr"), 1);
+  assert.equal(srv.count("clientTag"), 0, "the list wins: nothing to ask");
+  assert.equal(srv.count("globalTag"), 0);
+  assert.equal(noTag.readyCalls, 1);
+  assert.equal(noTag.dueCalls, 1, "every lookup lets the list refresh itself when it is old");
+});
+
+test("resolve: a typed product id on the list is NO_TAG without any call", async () => {
+  const { srv, resolver } = setup(undefined, undefined, { noTag: fakeNoTag([16731]) });
+  const r = await resolver.resolve("16731");
+  assert.equal(r.status, L.NO_TAG);
+  assert.equal(r.byProductId, true);
+  assert.equal(r.productName, null, "the name comes with the product details");
+  assert.equal(srv.calls.length, 0);
+});
+
+test("resolve: the list wins over a tag type Circa has, in either scope", async () => {
+  // defaults(): the chain says tem thường, Global says tem gập.
+  const { resolver } = setup(undefined, undefined, { noTag: fakeNoTag([1467]) });
+  assert.equal((await resolver.resolve("1467")).status, L.NO_TAG);
+  const plain = setup();
+  assert.equal((await plain.resolver.resolve("1467")).status, L.TEM_THUONG, "without the list the same product is a tag");
+});
+
+test("resolve: a product not on the list is looked up as before", async () => {
+  const noTag = fakeNoTag([16731]);
+  const { srv, resolver } = setup(undefined, undefined, { noTag });
+  const r = await resolver.resolve("1467");
+  assert.equal(r.status, L.TEM_THUONG);
+  assert.equal(r.tagSource, "Circa · Client 1");
+  assert.equal(r.warning, null);
+  assert.equal(srv.count("clientTag"), 1);
+});
+
+test("resolve: the first lookup waits for the first download of the list", async () => {
+  const g = gate();
+  const noTag = fakeNoTag([], { gate: g, loaded: false });
+  const { srv, resolver } = setup(undefined, undefined, { noTag });
+  let done = null;
+  resolver.resolve("1467").then((r) => { done = r; });
+  await tick();
+  await tick();
+  assert.equal(done, null, "still waiting for the list");
+  assert.equal(srv.count("clientTag"), 0, "Circa is not asked for a tag type the list may overrule");
+  noTag.ids.add(1467);
+  noTag.isLoaded = true;
+  g.open();
+  await until(() => done !== null);
+  assert.equal(done.status, L.NO_TAG);
+  assert.equal(srv.count("clientTag"), 0);
+});
+
+test("resolve: without any list the result says so next to Circa's answer", async () => {
+  const noTag = fakeNoTag([1467], { loaded: false });
+  const { resolver } = setup(undefined, undefined, { noTag });
+  const r = await resolver.resolve("1467");
+  assert.equal(r.status, L.TEM_THUONG, "shown as Circa says, with a warning");
+  assert.equal(r.warning, "Chưa tải được danh sách không dán tem.");
+  assert.equal(R.NO_TAG_LIST_MISSING, "Chưa tải được danh sách không dán tem.");
+  const un = setup(undefined, { clientTag: () => ok(NOT_FOUND_LIST), globalTag: () => ok(NOT_FOUND_LIST) }, { noTag });
+  const u = await un.resolver.resolve("1467");
+  assert.equal(u.status, L.UNCONFIGURED);
+  assert.equal(u.warning, "Product 1467 chưa cấu hình tem trên Circa. Chưa tải được danh sách không dán tem.");
+  const down = setup(undefined, { clientTag: offline, globalTag: offline }, { noTag });
+  const d = await down.resolver.resolve("1467");
+  assert.equal(d.status, L.TAG_UNKNOWN);
+  assert.ok(d.warning.startsWith("Chưa lấy được loại tem từ Circa, quét lại."), d.warning);
+  assert.ok(d.warning.endsWith(" Chưa tải được danh sách không dán tem."), d.warning);
+});
+
+test("resolve: a code no service knows fails as before, the list is not consulted", async () => {
+  const noTag = fakeNoTag([1467]);
+  const { resolver } = setup(undefined, { qr: () => status(500, ERR_500) }, { noTag });
+  const r = await resolver.resolve(CODE_URL);
+  assert.equal(r.status, L.ERROR);
+  assert.equal(noTag.readyCalls, 0);
+});
+
+test("applyNoTag: clears what a tag type leaves behind", () => {
+  const r = scanned(L.TEM_GAP, { tagType: "temgap", rfidUnit: "lốc", tagSource: "Circa · Global", localTag: "Tem thường · hộp", warning: "w" });
+  R.applyNoTag(r, "Danh sách không dán tem · cập nhật 15/12/2026");
+  assert.equal(r.status, L.NO_TAG);
+  assert.equal(r.tagType, null);
+  assert.equal(r.rfidUnit, null);
+  assert.equal(r.localTag, null);
+  assert.equal(r.warning, null);
+  assert.equal(r.tagSource, "Danh sách không dán tem · cập nhật 15/12/2026");
+});
+
+test("applyExtra: a refresh never turns a NO_TAG result back into Circa's tag type", () => {
+  const settings = makeSettings(FULL);
+  const g = C.parseTagConfigs(GLOBAL, true)[0];
+  const r = scanned(L.NO_TAG, { tagSource: "Danh sách không dán tem · cập nhật 15/12/2026" });
+  const st = stockOf("s-1");
+  assert.equal(R.applyExtra(r, { stock: st, detail: null, error: null, tag: g }, settings), false);
+  assert.equal(r.status, L.NO_TAG);
+  assert.equal(r.tagType, null);
+  assert.equal(r.rfidUnit, null);
+  assert.equal(r.tagSource, "Danh sách không dán tem · cập nhật 15/12/2026");
+  assert.equal(r.stock, st, "the stock of the refresh is still applied");
+  const none = C.TagConfig();
+  none.productId = 1467;
+  assert.equal(R.applyExtra(r, { stock: null, detail: null, error: null, tag: none }, settings), false);
+  assert.equal(r.status, L.NO_TAG, "nor into CHƯA CẤU HÌNH");
+});
+
+test("tagLookup: a scanned code of a product on the list still opens that product", async () => {
+  const { resolver } = setup(undefined, undefined, { noTag: fakeNoTag([1467]) });
+  const ans = await resolver.tagLookup(CODE_URL);
+  assert.equal(ans.kind, "product");
+  assert.equal(ans.productId, 1467);
+});
+
 // ------------------------------------------------------------------ source rules
 
 test("resolver.js uses browser APIs only, no em dash, LF endings", () => {

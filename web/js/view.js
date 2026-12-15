@@ -3,7 +3,7 @@
 // Every user-visible string of the Android screens is built here, word for word as in the Java.
 
 import {
-  TEM_THUONG, TEM_GAP, OTHER_TAG, UNCONFIGURED, NOT_IN_DATA, ERROR, CONFIG, TAG_UNKNOWN,
+  TEM_THUONG, TEM_GAP, OTHER_TAG, UNCONFIGURED, NOT_IN_DATA, ERROR, CONFIG, TAG_UNKNOWN, NO_TAG,
   statusForTag, isTag, hasProduct,
 } from "./result.js";
 import * as circa from "./circa.js";
@@ -11,7 +11,7 @@ import * as nextwaves from "./nextwaves.js";
 
 // Status constants and helpers live in result.js; the screens re-export them.
 export {
-  TEM_THUONG, TEM_GAP, OTHER_TAG, UNCONFIGURED, NOT_IN_DATA, ERROR, CONFIG, TAG_UNKNOWN,
+  TEM_THUONG, TEM_GAP, OTHER_TAG, UNCONFIGURED, NOT_IN_DATA, ERROR, CONFIG, TAG_UNKNOWN, NO_TAG,
   statusForTag, isTag, hasProduct,
 };
 
@@ -31,6 +31,10 @@ export const LOCKDOWN_TEXT =
   "iPhone đang bật Chế độ Phong tỏa nên không đọc được mã. Tắt Chế độ Phong tỏa (Cài đặt > Quyền riêng tư và bảo mật) hoặc loại trang này khỏi Phong tỏa rồi tải lại trang.";
 export const STORE_SEARCH_HINT = "Tìm theo tên kho hoặc mã POS";
 export const STORE_CURRENT_TEXT = "✓ ĐANG DÙNG";
+/** Line under KHÔNG DÁN TEM on the card and in the popup (LookupResult.NO_TAG_SUB). */
+export const NO_TAG_SUB = "Sản phẩm này không dán tem RFID";
+/** Shown on the tag screen for a product of the list (TagConfigActivity). */
+export const NO_TAG_NOTE = "Sản phẩm này nằm trong danh sách không dán tem RFID. App vẫn báo KHÔNG DÁN TEM dù cấu hình ở đây là gì.";
 
 const NBSP = " ";
 const COLOR_BLUE = "#1F5FA8";
@@ -83,6 +87,7 @@ export function headline(r) {
     case NOT_IN_DATA: return "KHÔNG CÓ DỮ LIỆU";
     case CONFIG: return "ĐÃ CẬP NHẬT CÀI ĐẶT";
     case TAG_UNKNOWN: return "CHƯA LẤY ĐƯỢC LOẠI TEM";
+    case NO_TAG: return "KHÔNG DÁN TEM";
     default: return "LỖI";
   }
 }
@@ -97,6 +102,7 @@ export function shortTag(r) {
     case NOT_IN_DATA: return "KHÔNG CÓ";
     case CONFIG: return "CÀI ĐẶT";
     case TAG_UNKNOWN: return "CHƯA RÕ";
+    case NO_TAG: return "KHÔNG DÁN";
     default: return "LỖI";
   }
 }
@@ -109,6 +115,7 @@ export function tagColor(r) {
     case OTHER_TAG: return "#1F5FA8";
     case UNCONFIGURED: return "#5F6B73";
     case CONFIG: return "#1F5FA8";
+    case NO_TAG: return "#6A1B9A";
     default: return COLOR_BAD;
   }
 }
@@ -223,6 +230,9 @@ export function cardView(result, opts) {
     case TAG_UNKNOWN:
       // Product known, tag type not: the card only says to scan again; the reason is the warning line.
       return Object.assign(base, { kind: "unknown", unitLine: "Quét lại", unitBold: false, beep: "error", vibrate: true });
+    case NO_TAG:
+      // A definite instruction, not a failure: its own colour and sound, and a buzz so it is not missed.
+      return Object.assign(base, { kind: "none", unitLine: NO_TAG_SUB, unitBold: false, beep: "triple", vibrate: true });
     case CONFIG:
       return Object.assign(base, { kind: "config", unitLine: r.source == null ? "" : r.source, unitBold: false, beep: "ack", vibrate: false });
     default:
@@ -375,13 +385,14 @@ export function historyRow(r) {
 }
 
 export function countersText(c) {
-  return "Thường " + c.thuong + "  ·  Gập " + c.gap + "  ·  Khác/lỗi " + c.other;
+  return "Thường " + c.thuong + "  ·  Gập " + c.gap + "  ·  Không dán " + (c.none || 0) + "  ·  Khác/lỗi " + c.other;
 }
 
 /** Counts one new result like MainActivity.show: settings QRs are not counted. */
 export function countScan(c, r) {
   if (r.status === TEM_THUONG) c.thuong++;
   else if (r.status === TEM_GAP) c.gap++;
+  else if (r.status === NO_TAG) c.none = (c.none || 0) + 1;
   else if (r.status !== CONFIG) c.other++;
   return c;
 }
@@ -539,9 +550,12 @@ export function detailView(r, opts) {
   infoRow(info, "Hạn dùng", r.expiry, false);
   infoRow(info, "Đơn vị trên QR", r.qrUnit, false);
   if (isTag(r) || r.status === UNCONFIGURED) infoRow(info, "Loại tem", tagLabel(r.tagType), false);
+  else if (r.status === NO_TAG) infoRow(info, "Loại tem", "Không dán tem", false);
   let rfid = r.rfidUnit;
   // With Circa's tag configuration on the result the unit is already Circa's.
-  const cu = r.detail != null && (r.tagSource == null || !r.tagSource.startsWith("Circa")) ? circa.rfidUnit(r.detail) : null;
+  // A product on the list of products without a label has no unit to tag, whatever Circa marks.
+  const cu = r.detail != null && r.status !== NO_TAG && (r.tagSource == null || !r.tagSource.startsWith("Circa"))
+    ? circa.rfidUnit(r.detail) : null;
   if (cu != null && (rfid == null || rfid.toLowerCase() !== String(cu.name).toLowerCase())) {
     rfid = (rfid != null ? rfid + " · " : "") + "Circa: " + cu.name;
   }
@@ -557,7 +571,8 @@ export function detailView(r, opts) {
     head: {
       color: tagColor(r),
       tag: headline(r),
-      unit: r.rfidUnit != null ? unitText(r) : r.status === ERROR ? "Quét lúc " + timeHms(r.time) : "",
+      unit: r.status === NO_TAG ? NO_TAG_SUB
+        : r.rfidUnit != null ? unitText(r) : r.status === ERROR ? "Quét lúc " + timeHms(r.time) : "",
     },
     name: name != null ? name : fallbackTitle(r),
     volumes: vol != null ? "Quy cách: " + vol : "",
@@ -708,9 +723,15 @@ export function setupDoneView(s) {
   };
 }
 
-/** Settings sheet: key hints (never full keys), store, warehouse, storage, app version. */
+/**
+ * Settings sheet: key hints (never full keys), store, warehouse, storage, the list of products
+ * without a label (when `opts.noTag` is given) and the app version.
+ */
 export function settingsView(s, opts) {
   const o = opts || {};
+  const tail = [];
+  if (o.noTag != null) tail.push({ label: "DS không dán tem", value: o.noTag });
+  tail.push({ label: "Phiên bản", value: o.version || "" });
   return {
     title: "Cài đặt",
     rows: [
@@ -719,8 +740,7 @@ export function settingsView(s, opts) {
       { label: "Kho", value: s.storeLabel || "chưa chọn" },
       { label: "Kho Nextwaves", value: s.nwWarehouseLabel || "chưa xác định" },
       { label: "Lưu cài đặt trên máy", value: s.persistent ? "có" : "không (trình duyệt không nhớ)" },
-      { label: "Phiên bản", value: o.version || "" },
-    ],
+    ].concat(tail),
     clearConfirm: !!o.clearConfirm,
     clearLabel: o.clearConfirm ? "BẤM LẦN NỮA ĐỂ XÓA" : "XÓA CÀI ĐẶT TRÊN MÁY NÀY",
     clearNote: o.clearConfirm ? "Xóa khóa và kho đã lưu trên máy này. Phải mở lại link cài đặt để dùng tiếp." : "",

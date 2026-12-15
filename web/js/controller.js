@@ -2,13 +2,13 @@
 // (scanner.js) and the settings. Everything is injected so it can run in Node with fakes.
 // The Java source of truth is MainActivity.java (handleScan, show, loadExtra, loadNw, loadParent).
 import { clean as cleanCode } from "./qrparser.js";
-import { LookupResult, ERROR, CONFIG, TAG_UNKNOWN, hasProduct } from "./result.js";
+import { LookupResult, ERROR, CONFIG, TAG_UNKNOWN, NO_TAG, hasProduct } from "./result.js";
 import { label as storeLabelOf } from "./circa.js";
 import * as circaModule from "./circa.js";
 import {
   cardView, headerView, stockHistoryView, countScan, cameraErrorView, setupDoneView, settingsView,
   tagScreenView, tagDirty, displayName,
-  SETUP_NEEDED, SCAN_HINT, LOCKDOWN_TEXT, MAX_HISTORY,
+  SETUP_NEEDED, SCAN_HINT, LOCKDOWN_TEXT, MAX_HISTORY, NO_TAG_NOTE,
 } from "./view.js";
 
 /** Same as Resolver.STOCK_TTL_MS: stock younger than this is not reloaded when a popup opens. */
@@ -26,11 +26,13 @@ const SETTINGS_CHANGED_TEXT = "Kho hoặc khóa trên máy đã đổi từ lúc
  * The "Quản lý tem RFID" sheet (TagConfigActivity.java): state machine behind it. The state is one
  * plain object, tagScreenView() turns it into what dom.js draws, dom.js only forwards taps.
  * deps: { ui, settings, resolver, circa (module with sameUnit / selectedUnit / ...),
- *         isSetupCode(raw), onClosed(pids): the sheet is gone, pids = products saved meanwhile }
+ *         isSetupCode(raw), onClosed(pids): the sheet is gone, pids = products saved meanwhile,
+ *         noTag (optional, notag.js): products on its list get a note, saving stays possible }
  */
 export function createTagScreen(deps) {
   const { ui, settings, resolver, circa } = deps;
   const isSetupCode = deps.isSetupCode || (() => false);
+  const noTag = deps.noTag || null;
   let st = null;
   let generation = 0; // bumped by every load / search so a slow answer for something else is dropped
   let pendingThen = null; // what a discard confirmation runs when accepted
@@ -150,7 +152,9 @@ export function createTagScreen(deps) {
     st.ctx = ans.ctx === undefined ? null : ans.ctx;
     st.selType = st.cfg.typeTag;
     st.selUnit = circa.selectedUnit(st.cfg);
-    setStatus("", false, false, false);
+    // On the list of products without a label: say so, the scan screen will not follow this configuration.
+    if (noTag !== null && noTag.contains(pid)) setStatus(NO_TAG_NOTE, false, false, true);
+    else setStatus("", false, false, false);
     if (o.onLoaded) o.onLoaded(st.cfg);
     render();
   }
@@ -425,22 +429,24 @@ export function createTagScreen(deps) {
 }
 
 /**
- * deps: { ui, settings, resolver, scanner, feedback, env, logic, readSetupFragment, version }
+ * deps: { ui, settings, resolver, scanner, feedback, env, logic, readSetupFragment, version, noTag }
  *  env    { location, document, navigator, setTimeout, clearTimeout, now, window? }
  *  logic  { applyExtra, applyNw, applyParent, wantsParent } (resolver.js)
  *  readSetupFragment  (hash) -> JSON text | null (settings.js)
+ *  noTag  optional: the list of products that get no RFID label (notag.js createNoTag)
  */
 export function createController(deps) {
   const { ui, settings, resolver, scanner, feedback, env, logic } = deps;
   const readSetupFragment = deps.readSetupFragment || (() => null);
   const version = deps.version || "web";
+  const noTag = deps.noTag || null;
   const circa = deps.circa || circaModule;
   const now = env.now || (() => Date.now());
   const win = env.window || env.document;
   const nav = env.navigator;
 
   const history = [];
-  const counters = { thuong: 0, gap: 0, other: 0 };
+  const counters = { thuong: 0, gap: 0, none: 0, other: 0 };
   let current = null; // result on the card; null while a scan is being looked up
   let popupFor = null; // result the detail popup shows
   let histState = null; // stock-history popup state
@@ -902,7 +908,9 @@ export function createController(deps) {
         if (x === null || ep !== epoch) continue;
         if (x.detail) r.detail = x.detail;
         if (x.stock) r.stock = x.stock;
-        if (x.tag == null) {
+        if (r.status === NO_TAG) {
+          // The list of products without a label decides for this row, not Circa's configuration.
+        } else if (x.tag == null) {
           markTagUnknown(r);
         } else {
           try { logic.applyExtra(r, x, settings); } catch (e) { markTagUnknown(r); }
@@ -925,7 +933,7 @@ export function createController(deps) {
   }
 
   const tagScreen = createTagScreen({
-    ui, settings, resolver, circa, isSetupCode: (raw) => setupCode(raw), onClosed: afterTagEdit,
+    ui, settings, resolver, circa, isSetupCode: (raw) => setupCode(raw), onClosed: afterTagEdit, noTag,
   });
 
   /** "SỬA TEM" / "SỬA CẤU HÌNH TEM": the product of `r` at once, or the search box when there is none. */
@@ -1049,7 +1057,7 @@ export function createController(deps) {
       storeLabel: settings.hasStore() ? settings.storeLabel() : null,
       nwWarehouseLabel: settings.nwWarehouseLabel(),
       persistent: settings.persistent(),
-    }, { version, clearConfirm: confirm });
+    }, { version, clearConfirm: confirm, noTag: noTag !== null ? noTag.infoLabel() : null });
     ui.openSettings(build(), {
       onChangeStore: () => { ui.closePopups(); pickStore(); },
       onClear: () => {
@@ -1073,7 +1081,7 @@ export function createController(deps) {
     knownWarehouse = settings.nwWarehouseId();
     resolver.clearStockCache();
     history.length = 0;
-    counters.thuong = counters.gap = counters.other = 0;
+    counters.thuong = counters.gap = counters.none = counters.other = 0;
     current = null;
     popupFor = null;
     held = null;
@@ -1189,7 +1197,7 @@ export function createController(deps) {
   ui.onOpenSettings = () => { openSettings(); };
   ui.onClearHistory = () => {
     history.length = 0;
-    counters.thuong = counters.gap = counters.other = 0;
+    counters.thuong = counters.gap = counters.none = counters.other = 0;
     renderHistory();
   };
 

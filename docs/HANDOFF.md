@@ -7,6 +7,12 @@ Tài liệu bàn giao cho agent/dev tiếp nhận. Viết ngày 08/11/2026, ở 
 
 ## 0. TL;DR
 
+- **v1.6.0 + web 0.2.0 (15/12/2026, chưa thử trên PDA / điện thoại):** (1) **Danh sách sản phẩm không dán
+  tem RFID** (`web/data/no-rfid.json`, một file cho cả hai app, 55 SP): quét ra **KHÔNG DÁN TEM** dù Circa
+  cấu hình tem gì; PDA tự tải lại mỗi 24 giờ từ GitHub Pages, bản web đọc khi mở trang. (2) **Cập nhật app
+  PDA bằng link / mã QR**: trang tải + `version.json` trên Cloud Storage (`tools/publish_apk.mjs`), app tự
+  báo "Có bản mới". **Bản 1.6.0 đã đăng 15/12/2026** (APK có khóa Nextwaves, người dùng đồng ý sau khi
+  biết bucket liệt kê công khai được). Link và ảnh QR chỉ có trên máy build. Chi tiết mục 2i.
 - **Bản web cho điện thoại (05/12/2026, thư mục `web/`):** cùng chức năng tra cứu với app PDA, quét bằng
   camera, đặt trên GitHub Pages. Tài liệu riêng ở **`docs/WEB.md`** (kiến trúc, link cài đặt, đã kiểm / chưa
   kiểm), thay đổi ghi `web/CHANGELOG.md`. Logic `web/js` viết lại từ `QrParser`, `CircaClient`,
@@ -485,6 +491,112 @@ khóa release, chứng chỉ khớp `2441b374…`, SHA-256 `af42918b…517fa1`.
   lần đồng bộ đầu (vài giây sau khi mở app, nếu có mạng + khóa).
 - Cursor của danh mục là base64 `{"a":<product_id cuối>}`; app không dựa vào điều đó (chỉ chuyển tiếp).
 
+### 2i. v1.6.0 (versionCode 10, 15/12/2026): danh sách không dán tem + link / QR cập nhật app
+
+Hai yêu cầu của người dùng ngày 15/12/2026. Bản web tương ứng là `web 0.2.0` (`docs/WEB.md`).
+
+**1. Danh sách sản phẩm không dán tem RFID.** Kho có một nhóm sản phẩm không dán tem (kẹo, quà tặng,
+phiếu quà, bông gạc...). Cấu hình tem của Circa chỉ có `temthuong` / `temgap` / rỗng, không có giá trị
+"không dán": đọc thật ngày 15/12/2026, trong 55 sản phẩm của danh sách Circa Global đang ghi 41 tem
+thường, 11 tem gập, 3 chưa cấu hình. Nên danh sách phải nằm ở phía app.
+
+- **Một file cho cả hai app:** `web/data/no-rfid.json`, dạng
+  `{"rev":1,"updated":"2026-12-15","count":55,"ids":[5984,10729,...]}`. Chỉ có product ID (repo public,
+  không đưa tên). `rev` tăng mỗi lần đổi; `count` phải bằng số phần tử, ID không trùng, số nguyên viết
+  không có phần thập phân: file tải dở hay trang lỗi HTML bị loại, app giữ bản tốt đang có.
+- **Nguồn:** Google Sheet "Report tiến độ kiểm kê" của người dùng, tab `List sku không dán RFID` (cột
+  `product_id`, `product_name`). Sheet đổi thì chạy `node tools/no_rfid_update.mjs <file | ->` (dán cột
+  ID, có hay không có dòng tiêu đề đều được): tool kiểm số, bỏ trùng, tăng `rev`, ghi ngày, in ID thêm /
+  bớt. `--check` chỉ kiểm file. Sau đó **commit + push**: bản web và các PDA nhận qua GitHub Pages
+  (`https://kai-d13.github.io/PDA_RFID/data/no-rfid.json`, workflow `pages.yml` đưa cả `web/` lên).
+- **Quy tắc (giống nhau ở hai app):** sản phẩm có trong danh sách thì **danh sách thắng** mọi nguồn
+  (Circa Client / Global, bảng local, API Buymed vốn mặc định trả tem gập), và không gọi cấu hình tem
+  Circa cho sản phẩm đó. Trạng thái `LookupResult.NO_TAG = 9` (số 8 là `TAG_UNKNOWN` của bản web). Thẻ
+  **KHÔNG DÁN TEM**, màu tím `#6A1B9A`, dòng phụ "Sản phẩm này không dán tem RFID"; chip lịch sử "KHÔNG
+  DÁN"; 3 tiếng bíp ngắn + rung; bộ đếm thêm mục "Không dán". Popup: "Loại tem: Không dán tem", nguồn
+  "Danh sách không dán tem · cập nhật dd/MM/yyyy". Tồn POS, Tồn NW, Parent QR, lịch sử tồn kho như cũ.
+  LÀM MỚI không ghi đè trạng thái này (`MainActivity.loadExtra` bỏ qua `applyTag`). Màn TEM mở sản phẩm
+  thuộc danh sách thì hiện một dòng nhắc, vẫn lưu được.
+- **PDA:** `NoTagList` (đọc file, logic thuần), `NoTagStore` (bản đóng gói trong APK + bản tải về ở
+  `filesDir/no-rfid.json`, dùng bản `rev` lớn hơn; tải lại mỗi 24 giờ, lỗi thì 1 giờ sau thử lại; ghi
+  file tạm rồi đổi tên), `PublicFile` (GET https không kèm khóa nào, và quy tắc lịch 24 giờ / 1 giờ).
+  Màn quét hỏi lịch mỗi 10 phút trong `syncTick` (cùng chỗ với đồng bộ Global). Chỉ cần bật "tra cứu
+  online" và có mạng, **không cần khóa API**. Cài đặt có mục "DANH SÁCH KHÔNG DÁN TEM" (số SP, ngày, lần
+  tải cuối, nút tải lại).
+- **Đóng gói:** `web/data` là thư mục asset thứ hai ở cả ba đường build (`-A web/data` trong
+  `tools/build_win.sh` và `build_apk.sh`; `sourceSets.main.assets.srcDirs` trong `app/build.gradle`),
+  không chép file. APK mới cài đã có danh sách của ngày build; trước khi push thì PDA dùng bản này.
+- **Test:** `NoTagTest` đọc **cùng bộ ca** với bản web (`web/test/fixtures/notag-cases.json`, 38 ca) và
+  đọc chính `web/data/no-rfid.json`. Bộ đọc Java dùng `org.json` (dễ dãi hơn `JSON.parse` với cú pháp
+  lạ như nháy đơn); đã chặn thêm "phải bắt đầu bằng `{` và kết thúc bằng `}`".
+
+**2. Cập nhật app bằng link / mã QR.** Từ 1.2.0 APK chỉ chép qua USB. Giờ có một trang tải cố định, in
+thành mã QR; PDA quét, tải, cài đè.
+
+- **Trên Cloud Storage** (bucket và thư mục chỉ ghi ở `.build-cache/update/`, không đưa vào repo): một
+  thư mục `public-docs/rfid-tem-check-<12 hex>/` gồm `index.html` (trang tải, no-cache), `version.json`
+  (no-cache) và `rfid-tem-check-<versionName>-<versionCode>.apk`. **Mã QR trỏ vào `index.html`**, không
+  đổi qua các bản.
+- **Script:** `tools/publish_apk.mjs` (Node, không cần gcloud; mẫu trang `tools/update_page.html`).
+  `prepare --bucket <tên> [--key-from <file>]` chạy một lần trên máy build: tạo tên thư mục, chép khóa
+  service account vào `.build-cache/gcs/key.json`, ghi `UPDATE_URL` vào `BuiltinKeys.java` (gitignored).
+  `check [apk]`: mọi bước kiểm + bản xem trước của trang ở `.build-cache/update/preview/`, không tải
+  lên. `publish [apk]`: kiểm gói (`aapt2`), chứng thư ký (`tools/ApkCert.java`, phải đúng khóa release),
+  APK có đúng `UPDATE_URL` của thư mục; không cho hạ phiên bản; tải APK lên (tên đã có thì không ghi
+  đè), tải lại và so SHA-256, rồi mới ghi `index.html` và cuối cùng `version.json`; đọc lại cả ba; tạo
+  `link.txt`, `update-qr.png` (`tools/QrPng.java`) và `update-qr.html` (tờ in) trong
+  `.build-cache/update/`. "Bản này có gì mới" lấy từ mục `## <versionName>` của `CHANGELOG.md` ở gốc
+  repo (thiếu mục thì script dừng). Script không in link, tên bucket hay khóa ra màn hình.
+- **App tự báo bản mới:** `UpdateChecker` + `UpdateInfo`. Địa chỉ `version.json` lấy bằng reflection từ
+  `BuiltinKeys.UPDATE_URL` (`Settings.BUILTIN_UPDATE_URL`); build không có (CI, clone mới) thì không
+  kiểm tra, mục trong Cài đặt ghi rõ. Mỗi 24 giờ (cùng `syncTick`) đọc `version.json`; `versionCode` lớn
+  hơn bản đang cài thì màn quét hiện thanh vàng **"Có bản mới x.y.z · bấm để cập nhật"**, bấm mở trang
+  tải bằng trình duyệt (`ACTION_VIEW`). App **không** tự tải hay cài, nên không thêm quyền nào. Quét
+  chính mã QR của trang tải trong app (từ 1.6.0) cũng mở trang đó (`MainActivity.handleScan`). Cài đặt
+  có mục "PHIÊN BẢN APP" với nút "Kiểm tra bản mới" và "Mở trang tải".
+- **Khóa Nextwaves trong APK và nơi đăng: ĐỌC TRƯỚC KHI ĐĂNG.** APK build trên máy có
+  `BuiltinKeys.NW_KEY` chứa khóa Nextwaves. Người dùng đã chọn (15/12/2026) đăng APK có khóa ở một link
+  khó đoán. Khi làm mới thấy: **bucket cho phép liệt kê công khai** (ai biết tên bucket đều xem được
+  danh sách thư mục, không cần đăng nhập), nên tên thư mục khó đoán **không** giấu được file. Vì vậy
+  `publish` từ chối APK có khóa trừ khi thêm `--with-key`, và chỉ dùng cờ đó khi người dùng đã đồng ý
+  sau khi biết điều này. **Đã đăng 1.6.0 (10) ngày 15/12/2026 với `--with-key`:** người dùng được báo
+  ba hướng (APK không khóa / APK có khóa / nơi khác không liệt kê được) và chọn "APK có khóa". Sự đồng ý
+  đó chỉ cho lần đăng này: **mỗi bản sau phải hỏi lại** trước khi dùng `--with-key`. Hệ quả cần nhớ:
+  khóa Nextwaves coi như người ngoài có thể lấy được; nếu sau này đổi khóa thì build lại và đăng bản mới.
+  Phương án không lộ khóa (chưa dùng): đăng APK không có khóa (build với `NW_KEY` rỗng), mỗi PDA quét
+  một lần mã QR cài đặt có khóa Nextwaves (khóa lưu trong Cài đặt, cập nhật app không mất).
+- **Kiểm sau khi đăng (15/12/2026, không đăng nhập, từ máy build):** trang tải, `version.json` và APK
+  đều trả 200 với đúng content-type và cache (`no-cache` cho hai file đầu); APK tải về có SHA-256 trùng
+  bản build và trùng `version.json`; ảnh QR giải mã ra đúng link trang tải; chạy chính `PublicFile.get` +
+  `UpdateInfo.parse` của app với `UPDATE_URL` trong bản build: đọc được 1.6.0 (10), không báo bản mới
+  trên 1.6.0, có báo nếu máy đang ở versionCode 9. Chưa kiểm: PDA thật quét mã, tải và cài đè.
+- **In mã QR:** mở `.build-cache/update/update-qr.html` trên máy build rồi in (ảnh là
+  `update-qr.png` cùng thư mục). Mã trỏ vào trang tải nên dùng mãi, không phải in lại khi có bản mới.
+
+**Đã chạy thật (15/12/2026, máy build Windows, không có PDA):** `tools/build_win.sh`: 83 test JUnit đạt
+(thêm `NoTagTest` 11, `UpdateTest` 6), không có `invokedynamic`, APK 1.6.0 (10) ký đúng khóa release,
+trong APK có `assets/no-rfid.json` giống hệt `web/data/no-rfid.json`. `node --test web/test/*.test.mjs`
+đạt. So 55 ID với sheet: khớp. `publish_apk.mjs check` đạt; khóa service account xin được token và
+`testPermissions` trả đủ `create / delete / get` (chỉ hỏi quyền, chưa ghi gì lên bucket).
+
+**Review độc lập (một phiên không viết code này, 15/12/2026):** 1 lỗi thật ở bản web (popup của sản phẩm
+không dán tem vẫn hiện dòng "Đơn vị dán tem: Circa: ..."; bài test cũ không bắt được), 1 lỗ hổng test ở PDA
+(quy tắc "danh sách thắng" chưa có bài nào: đã tách `Resolver.markIfListed` và đưa việc chặn vào
+`Resolver.applyTag` để test được), và các lỗi nhỏ: `prepare --key-from` treo với file bắt đầu bằng `{`,
+`publish` bỏ qua đối số gõ sai, kiểm content-type của APK sau khi đã ghi trang, tiếng bíp còn sót đè lên
+kết quả kế tiếp, cờ `running` không nằm trong `finally`. Đã sửa hết kèm test. Ghi nhận, không đổi: PDA giữ
+bản đóng gói khi `rev` trên trang lùi lại còn bản web thì theo trang, nên **không revert file danh sách**,
+muốn bỏ thay đổi thì chạy lại `tools/no_rfid_update.mjs` (rev tăng). Chưa chạy: `build_apk.sh` (Linux, `aapt`
+cũ với hai `-A`) và Gradle với thư mục asset thứ hai (CI sẽ chạy Gradle khi push).
+
+**Chưa kiểm được trên máy build:** mọi thứ trên PDA thật: màu tím và chữ KHÔNG DÁN TEM trên màn 480 px,
+3 tiếng bíp (`ToneGenerator.TONE_DTMF_1` ba lần, cách nhau 180 ms) có nghe khác tem gập không, bộ đếm 4
+mục có xuống dòng gọn không, mục mới trong Cài đặt, lần tải danh sách đầu tiên qua Wi-Fi kho, trình
+duyệt của PDA có tải và mở được APK không (CT48 có thể hỏi quyền "cài ứng dụng không rõ nguồn"), thanh
+"Có bản mới" (chỉ hiện khi có bản sau 1.6.0), quét mã QR trang tải trong app. `NoTagStore`,
+`UpdateChecker` và nhánh mới trong `Resolver.resolve` cần `Context` nên không có unit test; logic thuần
+của chúng (`NoTagList`, `UpdateInfo`, `PublicFile.due`, `Resolver.applyNoTag`) thì có.
+
 ## 3. Vấn đề cốt lõi: QR không chứa product_id
 
 `1787548411337B731` = `1787548411337` (epoch ms lúc sinh mã, 13 chữ số) + `B7` (machineCode) +
@@ -757,6 +869,9 @@ Smoke test NW thật (không commit, khóa đọc từ file ngoài repo, không 
 `NextwavesClient.product/epcStock` cho các SP trong bảng test của brief. 17/11/2026 mới chạy với khóa
 giả (401 đúng thông báo); **chưa chạy với khóa thật**.
 
+`NoTagTest.java` và `UpdateTest.java` (v1.6.0, mục 2i) — danh sách không dán tem (cùng bộ ca với bản
+web), lịch 24 giờ, đọc `version.json`, nhận ra mã QR trang tải, `UPDATE_URL` tùy chọn.
+
 Chưa có test cho: `Resolver` (phụ thuộc `ScanCache`/`Settings` của Android), `DataImporter.readJson`,
 `ImageLoader`, toàn bộ UI (popup, chọn kho, quét khi popup đang mở).
 
@@ -836,6 +951,11 @@ Chưa có test cho: `Resolver` (phụ thuộc `ScanCache`/`Settings` của Andro
   chạy "đồng bộ n%" rồi thành "73.0xx SP · Circa dd/MM" (ghi lại mất bao lâu); Cài đặt → khu đồng bộ ghi
   kết quả; quét một tem `qr.v2.circa.vn/item/…` và một tem EPC → dòng Parent QR, popup có UID / EPC;
   quét tem `thuocsi.vn/qr/…` → Parent QR là chính mã đó.
+- A0f. Thử 1.6.0 trên PDA (mục 2i): TÌM ID `16731` → KHÔNG DÁN TEM màu tím, 3 bíp + rung, bộ đếm "Không
+  dán" tăng; một SP ngoài danh sách vẫn như cũ; Cài đặt → mục danh sách (55 SP, tải lại được) và mục
+  phiên bản; quét mã QR trang tải → tải APK → cài đè (ghi lại PDA có hỏi quyền gì không).
+- ~~A0g. Người dùng quyết nơi / cách đăng APK~~ Xong 15/12/2026: đăng APK có khóa (mục 2i, đoạn "ĐỌC
+  TRƯỚC KHI ĐĂNG"). Mỗi bản sau vẫn phải hỏi lại trước khi đăng.
 - A2. Hỏi đội QR/backend: (a) in được `?p=<productId>` vào QR không; (b) giả định "cùng 13 số đầu +
   machineCode = cùng sản phẩm" đúng không; (c) có endpoint nhẹ `code → productId` không.
 
@@ -854,7 +974,8 @@ Chưa có test cho: `Resolver` (phụ thuộc `ScanCache`/`Settings` của Andro
   (đổi định dạng TSV thành 5 cột, `ProductStore` đọc được cả 4 và 5 cột).
 
 **P2**
-- C1. Tự cập nhật dữ liệu từ URL (cần nơi host file nội bộ; hỏi người dùng).
+- C1. ~~Tự cập nhật dữ liệu từ URL~~: bảng loại tem đã tự đồng bộ từ Circa (v1.5.0), danh sách không dán
+  tem tự tải từ GitHub Pages (v1.6.0, mục 2i).
 - C2. Hiển thị thêm `countQr`/số tem khi đã gọi API (API có sẵn).
 - C3. Chế độ "chỉ offline" rõ ràng, thống kê tỷ lệ cache hit / số lần gọi API.
 - C4. Nếu A2(a) được làm: bỏ hẳn gọi API mặc định, chỉ dùng khi QR không có `p=`.

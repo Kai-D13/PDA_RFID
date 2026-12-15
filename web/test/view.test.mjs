@@ -402,15 +402,15 @@ test("historyRow", () => {
 });
 
 test("counters", () => {
-  assert.equal(countersText({ thuong: 0, gap: 0, other: 0 }), "Thường 0  ·  Gập 0  ·  Khác/lỗi 0");
-  const c = { thuong: 0, gap: 0, other: 0 };
+  assert.equal(countersText({ thuong: 0, gap: 0, none: 0, other: 0 }), "Thường 0  ·  Gập 0  ·  Không dán 0  ·  Khác/lỗi 0");
+  const c = { thuong: 0, gap: 0, none: 0, other: 0 };
   countScan(c, res({ status: TEM_THUONG }));
   countScan(c, res({ status: TEM_GAP }));
   countScan(c, res({ status: TEM_GAP }));
   countScan(c, res({ status: ERROR }));
   countScan(c, res({ status: CONFIG }));
-  assert.deepEqual(c, { thuong: 1, gap: 2, other: 1 });
-  assert.equal(countersText(c), "Thường 1  ·  Gập 2  ·  Khác/lỗi 1");
+  assert.deepEqual(c, { thuong: 1, gap: 2, none: 0, other: 1 });
+  assert.equal(countersText(c), "Thường 1  ·  Gập 2  ·  Không dán 0  ·  Khác/lỗi 1");
 });
 
 test("headerView: store bar and network badge", () => {
@@ -958,11 +958,86 @@ test("TAG_UNKNOWN: card, history chip, counters", () => {
   assert.equal(c.vibrate, true);
   assert.equal(V.historyRow(r).tag, "CHƯA RÕ");
   assert.equal(V.hasProduct(r), true);
-  const ct = { thuong: 0, gap: 0, other: 0 };
+  const ct = { thuong: 0, gap: 0, none: 0, other: 0 };
   V.countScan(ct, r);
   assert.equal(ct.other, 1);
   assert.equal(V.stockLine(Object.assign(r, { stockLoading: true })).text, "Tồn POS: đang tải…");
   assert.equal(TG, V.TEM_GAP);
+});
+
+test("NO_TAG: card, sound, chip, counter, popup rows", () => {
+  const r = LookupResult(at(8, 0, 0));
+  r.status = V.NO_TAG;
+  r.productId = 16731;
+  r.productName = "Kẹo C Vịt Đại Uy (Lốc/20c/20viên)";
+  r.code = "1794363702000C18";
+  r.tagSource = "Danh sách không dán tem · cập nhật 15/12/2026";
+  assert.equal(V.NO_TAG, 9);
+  const c = V.cardView(r);
+  assert.equal(c.kind, "none");
+  assert.equal(c.title, "KHÔNG DÁN TEM");
+  assert.equal(c.unitLine, "Sản phẩm này không dán tem RFID");
+  assert.equal(c.unitBold, false);
+  assert.equal(c.color, "#6A1B9A");
+  assert.equal(c.beep, "triple", "its own sound");
+  assert.equal(c.vibrate, true);
+  for (const st of [V.TEM_THUONG, V.TEM_GAP, V.OTHER_TAG, V.UNCONFIGURED, V.NOT_IN_DATA, V.ERROR, V.CONFIG, TU]) {
+    assert.notEqual(V.tagColor(Object.assign(LookupResult(1), { status: st, tagType: "x" })), c.color, "a colour of its own");
+  }
+  assert.equal(V.headline(r), "KHÔNG DÁN TEM");
+  assert.equal(V.shortTag(r), "KHÔNG DÁN");
+  const row = V.historyRow(r);
+  assert.equal(row.tag, "KHÔNG DÁN");
+  assert.equal(row.color, "#6A1B9A");
+  assert.equal(V.isTag(r), false);
+  assert.equal(V.hasProduct(r), true);
+  // Stock, NW and the parent QR are shown as for any product.
+  assert.equal(V.stockLine(Object.assign(r, { stockLoading: true })).text, "Tồn POS: đang tải…");
+  assert.equal(V.panelView(r).showHistoryButton, true);
+  const d = V.detailView(r, {});
+  assert.equal(d.head.tag, "KHÔNG DÁN TEM");
+  assert.equal(d.head.color, "#6A1B9A");
+  assert.equal(d.head.unit, "Sản phẩm này không dán tem RFID");
+  const rows = Object.fromEntries(d.info.map((x) => [x.label, x.value]));
+  assert.equal(rows["Loại tem"], "Không dán tem");
+  assert.equal(rows["Nguồn cấu hình tem"], "Danh sách không dán tem · cập nhật 15/12/2026");
+  assert.equal(rows["Đơn vị dán tem"], undefined);
+  // A unit Circa happens to mark for RFID is not offered as where to stick a tag.
+  const withUnit = Object.assign(LookupResult(1), {
+    status: V.NO_TAG, productId: 16731, rfidUnit: null, tagSource: "Danh sách không dán tem · cập nhật 15/12/2026",
+    detail: { name: "Kẹo", units: [{ name: "viên", rate: 1, base: true, rfid: false }, { name: "hộp", rate: 20, base: false, rfid: true }] },
+  });
+  const dv = V.detailView(withUnit, {});
+  assert.equal(dv.head.unit, "Sản phẩm này không dán tem RFID");
+  assert.equal(dv.info.some((x) => x.label === "Đơn vị dán tem"), false, "no unit to tag, whatever Circa marks");
+  // The same product off the list does get Circa's unit: the guard is what removes the row.
+  const offList = Object.assign({}, withUnit, { status: V.UNCONFIGURED, tagSource: null });
+  assert.equal(V.detailView(offList, {}).info.find((x) => x.label === "Đơn vị dán tem").value, "Circa: hộp");
+});
+
+test("NO_TAG: counted on its own, not as a tag and not as Khác/lỗi", () => {
+  const c = { thuong: 0, gap: 0, none: 0, other: 0 };
+  V.countScan(c, Object.assign(LookupResult(1), { status: V.NO_TAG, productId: 1 }));
+  V.countScan(c, Object.assign(LookupResult(1), { status: V.NO_TAG, productId: 2 }));
+  V.countScan(c, Object.assign(LookupResult(1), { status: V.TEM_GAP, productId: 3 }));
+  assert.deepEqual(c, { thuong: 0, gap: 1, none: 2, other: 0 });
+  assert.equal(V.countersText(c), "Thường 0  ·  Gập 1  ·  Không dán 2  ·  Khác/lỗi 0");
+  // Counters made before this field existed still work.
+  const old = { thuong: 0, gap: 0, other: 0 };
+  assert.equal(V.countersText(old), "Thường 0  ·  Gập 0  ·  Không dán 0  ·  Khác/lỗi 0");
+  V.countScan(old, Object.assign(LookupResult(1), { status: V.NO_TAG, productId: 1 }));
+  assert.equal(old.none, 1);
+});
+
+test("settingsView: the list of products without a label has its own row when known", () => {
+  const s = { circaKeyHint: "Basic …abcd", nwKeyHint: null, storeLabel: "K", nwWarehouseLabel: "W", persistent: true };
+  const without = V.settingsView(s, { version: "web 0.2.0" });
+  assert.equal(without.rows.some((x) => x.label === "DS không dán tem"), false);
+  assert.deepEqual(without.rows.at(-1), { label: "Phiên bản", value: "web 0.2.0" });
+  const withList = V.settingsView(s, { version: "web 0.2.0", noTag: "55 SP · cập nhật 15/12/2026" });
+  assert.deepEqual(withList.rows.at(-2), { label: "DS không dán tem", value: "55 SP · cập nhật 15/12/2026" });
+  assert.deepEqual(withList.rows.at(-1), { label: "Phiên bản", value: "web 0.2.0" });
+  assert.equal(withList.rows.length, without.rows.length + 1);
 });
 
 test("setupDoneView and settingsView show hints only", () => {

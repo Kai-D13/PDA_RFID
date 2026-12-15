@@ -334,3 +334,34 @@ Bảng test của brief (số liệu 16/11/2026 ~23:50, thay đổi theo thời 
 `epcQuantity == rfidStock`): 1467 Florita 1 thẻ/1.104 viên · 1467 Lumina 0 · 1890 Florita 10/10 ·
 10871 Lumina 31/93 cái · 2013079 Lumina 146/1.460 · 1066747 Lumina 80/800 · 93933 Lumina 150/150 que ·
 999999999 → không có trên NW.
+
+---
+
+# D. File công khai app tự đọc lại (v1.6.0), không kèm khóa nào
+
+Hai file tĩnh, GET qua https, app đọc bằng `PublicFile.get` (không gửi `Authorization`, không cookie).
+Lịch chung: 24 giờ sau lần đọc tốt, 1 giờ sau lần đọc lỗi; màn quét hỏi lịch mỗi 10 phút.
+
+| File | Ở đâu | Ai đọc |
+|---|---|---|
+| Danh sách không dán tem | `https://kai-d13.github.io/PDA_RFID/data/no-rfid.json` (GitHub Pages, từ `web/data/`) | PDA (`NoTagStore`), bản web (`web/js/notag.js`, đường dẫn tương đối `data/no-rfid.json`) |
+| Phiên bản app PDA | `version.json` trong thư mục trang tải trên Cloud Storage; địa chỉ chỉ có trong `BuiltinKeys.UPDATE_URL` (gitignored) | PDA (`UpdateChecker`) |
+
+```json
+{"rev": 1, "updated": "2026-12-15", "count": 55, "ids": [5984, 10729]}
+```
+
+- `rev` 1..2147483647 tăng mỗi lần đổi; `updated` dạng `yyyy-MM-dd`; `count` = số phần tử của `ids`; `ids`
+  là product ID 1..9999999999, không trùng, số nguyên viết không có phần thập phân hay số mũ. Sai một
+  điều là cả file bị loại (giữ bản đang có). Trường lạ được bỏ qua. Tối đa 2 MB.
+- PDA dùng bản `rev` lớn hơn giữa bản đóng gói trong APK và bản đã tải (bằng nhau thì bản đã tải). Bản
+  web luôn dùng bản trên trang khi đọc được; bản đọc được gần nhất giữ trong `localStorage` cho lúc lỗi.
+
+```json
+{"versionCode": 10, "versionName": "1.6.0", "apk": "rfid-tem-check-1.6.0-10.apk",
+ "sha256": "<64 hex>", "size": 1960350, "published": "2026-12-15", "notes": ["..."]}
+```
+
+- App chỉ dùng `versionCode` (số nguyên ≥ 1) và `versionName` (chữ, số, `.`, `-`, `_`, tối đa 30 ký tự);
+  còn lại cho trang tải và cho người đọc. Trang tải là `index.html` cùng thư mục; APK tên theo phiên bản.
+- Cache-Control: `index.html` và `version.json` là `no-cache, max-age=0`; APK `public, max-age=3600`.

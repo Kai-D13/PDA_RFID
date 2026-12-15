@@ -11,13 +11,22 @@ public final class LookupResult {
     public static final int NOT_IN_DATA = 5;
     public static final int ERROR = 6;
     public static final int CONFIG = 7;
+    // 8 is the web app's TAG_UNKNOWN (web/js/result.js); the numbers are shared.
+    /** The product is on the list of products that get no RFID label ({@link NoTagList}). */
+    public static final int NO_TAG = 9;
+
+    /** Line under KHÔNG DÁN TEM on the card and in the popup. */
+    public static final String NO_TAG_SUB = "Sản phẩm này không dán tem RFID";
 
     public int status;
     public String tagType;
     public long productId = -1;
     public String productName;
     public String rfidUnit;
-    /** Where tagType / rfidUnit come from: "Circa · Client 1", "Circa · Global" or "dữ liệu local". */
+    /**
+     * Where tagType / rfidUnit come from: "Circa · Client 1", "Circa · Global" or "dữ liệu local";
+     * for NO_TAG the list and its date ("Danh sách không dán tem · cập nhật 15/12/2026").
+     */
     public String tagSource;
     /** What the local table says when Circa says something else, e.g. "Tem gập · hộp"; else null. */
     public String localTag;
@@ -88,6 +97,7 @@ public final class LookupResult {
             case UNCONFIGURED: return "CHƯA CẤU HÌNH";
             case NOT_IN_DATA: return "KHÔNG CÓ DỮ LIỆU";
             case CONFIG: return "ĐÃ CẬP NHẬT CÀI ĐẶT";
+            case NO_TAG: return "KHÔNG DÁN TEM";
             default: return "LỖI";
         }
     }
@@ -101,6 +111,7 @@ public final class LookupResult {
             case UNCONFIGURED: return "CHƯA CẤU HÌNH";
             case NOT_IN_DATA: return "KHÔNG CÓ";
             case CONFIG: return "CÀI ĐẶT";
+            case NO_TAG: return "KHÔNG DÁN";
             default: return "LỖI";
         }
     }
@@ -112,6 +123,7 @@ public final class LookupResult {
             case OTHER_TAG: return 0xFF1F5FA8;
             case UNCONFIGURED: return 0xFF5F6B73;
             case CONFIG: return 0xFF1F5FA8;
+            case NO_TAG: return 0xFF6A1B9A;
             default: return 0xFFB3261E;
         }
     }

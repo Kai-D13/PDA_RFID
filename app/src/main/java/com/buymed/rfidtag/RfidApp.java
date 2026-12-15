@@ -9,6 +9,8 @@ public final class RfidApp extends Application {
     private Settings settings;
     private Resolver resolver;
     private SyncManager sync;
+    private NoTagStore noTag;
+    private UpdateChecker updates;
 
     @Override
     public void onCreate() {
@@ -16,7 +18,9 @@ public final class RfidApp extends Application {
         repo = new ProductRepository();
         cache = new ScanCache(this);
         settings = new Settings(this);
-        resolver = new Resolver(repo, cache, settings);
+        noTag = new NoTagStore(this, settings);
+        resolver = new Resolver(repo, cache, settings, noTag);
+        updates = new UpdateChecker(this, settings);
         sync = new SyncManager(this, repo, settings);
         repo.loadAsync(this);
     }
@@ -26,4 +30,7 @@ public final class RfidApp extends Application {
     public Settings settings() { return settings; }
     public Resolver resolver() { return resolver; }
     SyncManager sync() { return sync; }
+    /** Products that get no RFID label. */
+    NoTagStore noTag() { return noTag; }
+    UpdateChecker updates() { return updates; }
 }

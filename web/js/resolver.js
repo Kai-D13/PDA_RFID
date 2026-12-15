@@ -8,6 +8,8 @@
 //  - The tag type comes only from Circa's tag configuration (the chain's own, else Global). The
 //    two scopes are asked in parallel and then the Java precedence applies. When Circa cannot be
 //    asked, the result says TAG_UNKNOWN instead of guessing.
+//  - A product on the list of products that get no RFID label (deps.noTag, notag.js) is NO_TAG
+//    whatever Circa says, as in the APK; Circa's tag configuration is not asked for it.
 //
 // Also the data side of the tag screen (TagConfigActivity): tagLookup, loadTagConfig,
 // saveTagConfig, tagContextCurrent, tagChanged. A save goes out only with the key, client and
@@ -23,7 +25,7 @@ import * as nextwaves from "./nextwaves.js";
 import * as QrParser from "./qrparser.js";
 import { readSetupFragment } from "./settings.js";
 import {
-  CONFIG, ERROR, TAG_UNKNOWN, UNCONFIGURED, LookupResult, hasProduct, isTag, statusForTag,
+  CONFIG, ERROR, NO_TAG, TAG_UNKNOWN, UNCONFIGURED, LookupResult, hasProduct, isTag, statusForTag,
 } from "./result.js";
 
 /** Scanning many cartons of one product in a row should not hit the stock API each time. */
@@ -52,6 +54,8 @@ const NO_CIRCA_KEY = "Chưa có khóa API Circa (" + SETUP_HINT + ")";
 const NO_NW_KEY = "chưa có khóa Nextwaves (" + SETUP_HINT + ")";
 const FIND_ID_HINT = " Hoặc bấm TÌM ID để nhập product ID.";
 const TAG_UNKNOWN_WARNING = "Chưa lấy được loại tem từ Circa, quét lại.";
+/** Added to a result when the list of products without a label could not be loaded at all. */
+export const NO_TAG_LIST_MISSING = "Chưa tải được danh sách không dán tem.";
 
 /** `input` of a result from a settings QR / a scanned setup link: never their text (it holds keys). */
 const CONFIG_INPUT = "RFIDCFG";
@@ -165,6 +169,19 @@ export function applyTag(r, cfg, clientId) {
   return true;
 }
 
+/**
+ * The product is on the list of products that get no RFID label (Resolver.applyNoTag):
+ * `source` is the list's own label, shown where the source of a tag type is shown.
+ */
+export function applyNoTag(r, source) {
+  r.status = NO_TAG;
+  r.tagType = null;
+  r.rfidUnit = null;
+  r.tagSource = source;
+  r.localTag = null;
+  r.warning = null;
+}
+
 /** Circa answered and has no tag type for the product. */
 function setUnconfigured(r) {
   r.status = UNCONFIGURED;
@@ -200,7 +217,8 @@ export function applyExtra(r, x, settings) {
   if (x.detail != null) r.detail = x.detail;
   if (x.stock != null) r.stock = x.stock;
   let changed = false;
-  if (hasProduct(r) && x.tag != null) {
+  // The list of products without a label decides for a NO_TAG result, not Circa's configuration.
+  if (hasProduct(r) && x.tag != null && r.status !== NO_TAG) {
     if (applyTag(r, x.tag, settings.circaClientId())) {
       // Warnings of resolve() about a missing tag type no longer hold.
       if (isTagWarning(r.warning)) r.warning = null;
@@ -254,6 +272,8 @@ export function wantsParent(r, force) {
 export function createResolver(settings, deps = {}) {
   const d = Object.assign({}, deps, { now: typeof deps.now === "function" ? deps.now : Date.now });
   const now = d.now;
+  // The list of products that get no RFID label (notag.js createNoTag); null = feature off.
+  const noTag = deps.noTag || null;
 
   const stockCache = new Lru(STOCK_CACHE_SIZE);
   const historyCache = new Lru(HISTORY_CACHE_SIZE);
@@ -490,6 +510,16 @@ export function createResolver(settings, deps = {}) {
 
     r.productId = pid;
     r.productName = qr !== null ? qr.productName : null;
+    if (noTag !== null) {
+      // The first download started with the page; a later scan only finds it already settled.
+      await noTag.ready();
+      noTag.refreshIfDue();
+      if (noTag.contains(pid)) {
+        applyNoTag(r, noTag.sourceLabel());
+        r.elapsedMs = now() - start;
+        return r;
+      }
+    }
     const t = await effectiveTagConfig(pid, false);
     if (!applyTag(r, t.cfg, settings.circaClientId())) {
       if (t.cfg !== null) {
@@ -499,6 +529,10 @@ export function createResolver(settings, deps = {}) {
         r.status = TAG_UNKNOWN;
         r.warning = TAG_UNKNOWN_WARNING + (t.reason ? " " + t.reason : "");
       }
+    }
+    // Without the list a product that takes no label would be shown with Circa's tag type.
+    if (noTag !== null && !noTag.loaded()) {
+      r.warning = (r.warning != null ? r.warning + " " : "") + NO_TAG_LIST_MISSING;
     }
     r.elapsedMs = now() - start;
     return r;

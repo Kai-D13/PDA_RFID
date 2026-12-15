@@ -24,8 +24,8 @@ public class SettingsActivity extends Activity {
     private RfidApp app;
     private EditText baseUrl, token, customerId, scanAction, scanExtra, circaKey, nwKey, nwWarehouse;
     private CheckBox online, batch, sound, vibrate, syncAuto;
-    private TextView dataStatus, storeStatus, nwStatus, syncStatus;
-    private Button syncNow;
+    private TextView dataStatus, storeStatus, nwStatus, syncStatus, noTagStatus, updateStatus;
+    private Button syncNow, noTagNow, updateCheck;
     private Handler ui;
 
     @Override
@@ -74,6 +74,36 @@ public class SettingsActivity extends Activity {
                 refreshSync();
             }
         });
+        noTagStatus = (TextView) findViewById(R.id.s_notag_status);
+        noTagNow = (Button) findViewById(R.id.s_notag_now);
+        noTagNow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                // "Tra cứu online" in the form may not be saved yet; the download reads the saved one.
+                if (!persist()) return;
+                if (!app.noTag().running() && !app.noTag().refresh()) {
+                    toast("Chưa tải được: đang tắt tra cứu online");
+                }
+                refreshPublic();
+            }
+        });
+        updateStatus = (TextView) findViewById(R.id.s_update_status);
+        updateCheck = (Button) findViewById(R.id.s_update_check);
+        updateCheck.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (!persist()) return;
+                if (!app.updates().running() && !app.updates().check()) {
+                    toast("Chưa kiểm tra được: đang tắt tra cứu online");
+                }
+                refreshPublic();
+            }
+        });
+        findViewById(R.id.s_update_open).setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (!app.updates().open(SettingsActivity.this)) toast("PDA này không có trình duyệt để mở trang tải.");
+            }
+        });
+        // A build without the update address (CI, a fresh clone) has nothing to check or open.
+        findViewById(R.id.s_update_buttons).setVisibility(app.updates().enabled() ? View.VISIBLE : View.GONE);
         storeStatus = (TextView) findViewById(R.id.s_store_status);
         circaKey = (EditText) findViewById(R.id.s_circa_key);
         nwKey = (EditText) findViewById(R.id.s_nw_key);
@@ -132,6 +162,26 @@ public class SettingsActivity extends Activity {
         }
     };
 
+    /** A download of the list of products without a label, or a check for a newer APK, ended. */
+    private final Runnable publicListener = new Runnable() {
+        @Override public void run() { refreshPublic(); }
+    };
+
+    private void refreshPublic() {
+        noTagStatus.setText(app.noTag().statusText());
+        noTagNow.setText(app.noTag().running() ? "Đang tải danh sách…" : "Tải lại danh sách ngay");
+        updateStatus.setText(app.updates().statusText(versionName()));
+        updateCheck.setText(app.updates().running() ? "Đang kiểm tra…" : "Kiểm tra bản mới");
+    }
+
+    private String versionName() {
+        try {
+            return getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     private void refreshSync() {
         SyncManager sync = app.sync();
         syncStatus.setText(sync.statusText());
@@ -142,13 +192,18 @@ public class SettingsActivity extends Activity {
     protected void onPause() {
         super.onPause();
         app.sync().removeListener(syncListener);
+        app.noTag().removeListener(publicListener);
+        app.updates().removeListener(publicListener);
     }
 
     @Override
     protected void onResume() {
         super.onResume();
         app.sync().addListener(syncListener);
+        app.noTag().addListener(publicListener);
+        app.updates().addListener(publicListener);
         refreshSync();
+        refreshPublic();
         String store = app.settings().storeLabel();
         storeStatus.setText(store.isEmpty() ? "Kho: chưa chọn" : "Kho: " + store);
         refreshNwStatus();
@@ -175,12 +230,7 @@ public class SettingsActivity extends Activity {
         String data = repo.isReady()
                 ? String.format(Locale.US, "%,d", repo.size()).replace(',', '.') + " sản phẩm · " + repo.sourceLabel()
                 : "Đang tải dữ liệu…";
-        String version = "";
-        try {
-            version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
-        } catch (Exception ignored) {
-        }
-        dataStatus.setText(data + "\nCache mã QR: " + app.cache().countCodes() + " mã\nPhiên bản app: " + version);
+        dataStatus.setText(data + "\nCache mã QR: " + app.cache().countCodes() + " mã\nPhiên bản app: " + versionName());
     }
 
     private void save() {

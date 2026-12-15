@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>RFID Tem Check {{VERSION_NAME}}: bản cài đặt cho PDA</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #F3F5F8; color: #1F2937; font: 16px/1.5 Roboto, "Segoe UI", Arial, sans-serif; }
+  header { background: #1F5FA8; color: #fff; padding: 18px 16px; }
+  header h1 { margin: 0; font-size: 22px; }
+  header p { margin: 2px 0 0; color: #DCE7F4; font-size: 14px; }
+  main { max-width: 560px; margin: 0 auto; padding: 12px; }
+  section { background: #fff; border: 1px solid #E3E8EF; border-radius: 10px; padding: 14px 16px; margin-top: 12px; }
+  h2 { margin: 0 0 8px; font-size: 14px; color: #4B5563; letter-spacing: .04em; text-transform: uppercase; }
+  .version { font-size: 30px; font-weight: 700; line-height: 1.2; }
+  .meta { color: #4B5563; font-size: 14px; }
+  .get { display: block; margin-top: 14px; padding: 16px 12px; border-radius: 10px; background: #187A34; color: #fff;
+         font-size: 19px; font-weight: 700; text-align: center; text-decoration: none; }
+  .get:active { background: #125C27; }
+  ul, ol { margin: 0; padding-left: 22px; }
+  li { margin: 6px 0; }
+  .keep { margin-top: 10px; padding: 10px 12px; border-radius: 8px; background: #EAF5EC; color: #14532D; font-size: 15px; }
+  .file { color: #4B5563; font-size: 12.5px; word-break: break-all; }
+  code { font-family: Consolas, "Roboto Mono", monospace; }
+</style>
+</head>
+<body>
+<header>
+  <h1>RFID Tem Check</h1>
+  <p>Bản cài đặt cho PDA kho</p>
+</header>
+<main>
+  <section>
+    <h2>Bản mới nhất</h2>
+    <div class="version">{{VERSION_NAME}}</div>
+    <div class="meta">Đăng ngày {{DATE}} · {{SIZE_MB}} MB · mã bản {{VERSION_CODE}}</div>
+    <a class="get" href="{{APK_FILE}}">Tải bản cài đặt</a>
+  </section>
+
+  <section>
+    <h2>Bản này có gì mới</h2>
+    <ul>
+{{NOTES}}
+    </ul>
+  </section>
+
+  <section>
+    <h2>Cách cập nhật</h2>
+    <ol>
+      <li>Bấm <b>Tải bản cài đặt</b> ở trên và chờ tải xong.</li>
+      <li>Kéo thanh thông báo xuống, bấm vào file vừa tải (hoặc mở mục Tải xuống / Downloads).</li>
+      <li>Nếu máy hỏi quyền cài ứng dụng từ trình duyệt này, bật <b>Cho phép</b> rồi bấm quay lại.</li>
+      <li>Bấm <b>Cập nhật</b> (máy chưa có app thì là <b>Cài đặt</b>), xong bấm <b>Mở</b>.</li>
+    </ol>
+    <div class="keep">Cập nhật không làm mất gì: dữ liệu, khóa API và kho đã chọn được giữ nguyên. Không cần gỡ bản cũ.</div>
+  </section>
+
+  <section>
+    <h2>Kiểm tra bản đang dùng</h2>
+    <p style="margin:0">Trong app: bấm ⚙ (Cài đặt), xem mục <b>Phiên bản app</b>. Thấy <b>{{VERSION_NAME}}</b> là đã cập nhật xong.</p>
+  </section>
+
+  <section>
+    <h2>Thông tin file</h2>
+    <div class="file">Tên file: <code>{{APK_FILE}}</code></div>
+    <div class="file">SHA-256: <code>{{SHA256}}</code></div>
+  </section>
+</main>
+</body>
+</html>

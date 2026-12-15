@@ -35,6 +35,18 @@ test("ack: short tone", () => {
   assert.equal(p[0].duration, 0.1);
 });
 
+test("triple: three short low beeps, unlike the tag-type beeps", () => {
+  const p = tonePlan("triple");
+  assert.equal(p.length, 3);
+  for (let i = 0; i < 3; i++) {
+    assert.equal(p[i].freq, 900);
+    assert.equal(p[i].duration, 0.1);
+    if (i > 0) assert.ok(p[i].start >= p[i - 1].start + p[i - 1].duration + 0.05, "a clear gap");
+  }
+  assert.notEqual(p[0].freq, tonePlan("single")[0].freq);
+  assert.notEqual(p[0].freq, tonePlan("error")[0].freq);
+});
+
 test("unknown kind gives empty plan", () => {
   assert.deepEqual(tonePlan("nope"), []);
   assert.deepEqual(tonePlan(undefined), []);

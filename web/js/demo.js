@@ -1,6 +1,6 @@
 // Hand-written demo data for ?demo=1. Plain objects with the field names of LookupResult and the
 // classes it references. Values come from the Java unit tests where one exists.
-import { LookupResult, TEM_THUONG, TEM_GAP, UNCONFIGURED, ERROR, CONFIG, TAG_UNKNOWN } from "./result.js";
+import { LookupResult, TEM_THUONG, TEM_GAP, UNCONFIGURED, ERROR, CONFIG, TAG_UNKNOWN, NO_TAG } from "./result.js";
 import * as C from "./circa.js";
 import * as NW from "./nextwaves.js";
 
@@ -84,7 +84,7 @@ function nw1467(now) {
 }
 
 /** Result names the demo screen offers. */
-export const DEMO_NAMES = ["thuong", "gap", "unconfigured", "neterror", "byid", "longname", "loading", "config", "tagunknown"];
+export const DEMO_NAMES = ["thuong", "gap", "unconfigured", "neterror", "byid", "longname", "loading", "config", "tagunknown", "notag"];
 
 /** A fresh result object for a demo name (new time each call). */
 export function demoResult(name) {
@@ -154,6 +154,14 @@ export function demoResult(name) {
         status: TAG_UNKNOWN, tagType: null, productId: 1467, productName: "Vita C Glucose Mekophar (Hộp/46 túi/24 viên)",
         code: "1794363702000C17", sku: "CIRCA.MEK-VIT-001", warning: "Chưa lấy được loại tem từ Circa, quét lại.",
         stock: stock1467(now), detail: detail1467(),
+      });
+    case "notag":
+      return base({
+        status: NO_TAG, tagType: null, productId: 16731, productName: "Kẹo C Vịt Đại Uy (Lốc/20c/20viên)",
+        tagSource: "Danh sách không dán tem · cập nhật 15/12/2026", code: "1794363702000C18", sku: "CIRCA.KEO-001",
+        stock: { productId: 16731, baseUnit: "lốc", onHand: 12, available: 12, fetchedAt: now, storeId: "s1", storeName: "CIRCA LUMINA",
+          skus: [{ sku: "CIRCA.KEO-001", sellerCode: "CIRCA", onHand: 12, locations: [] }] },
+        nwSetup: true, nwError: "Kho này chưa có kho Nextwaves",
       });
     case "config":
       return base({ status: CONFIG, tagType: null, source: "Đã lưu khóa Circa và Nextwaves vào máy này", code: null });

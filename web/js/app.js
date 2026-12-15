@@ -18,7 +18,7 @@ const ui = mountApp(document.getElementById("app"));
 function startDemo() {
   document.body.classList.add("demo");
   const history = [];
-  const counters = { thuong: 0, gap: 0, other: 0 };
+  const counters = { thuong: 0, gap: 0, none: 0, other: 0 };
   let current = null;
   let online = true;
   let hasStore = true;
@@ -108,7 +108,7 @@ function startDemo() {
   ui.onHistoryTap = (i) => { if (history[i]) openDetail(history[i]); };
   ui.onClearHistory = () => {
     history.length = 0;
-    counters.thuong = counters.gap = counters.other = 0;
+    counters.thuong = counters.gap = counters.none = counters.other = 0;
     ui.renderHistory(history, counters);
   };
   ui.onFindId = (id) => {
@@ -148,7 +148,7 @@ function startDemo() {
   }
   const names = {
     thuong: "Tem thường", gap: "Tem gập", unconfigured: "Chưa cấu hình", neterror: "Lỗi mạng",
-    byid: "Theo lô (ID)", longname: "Tên dài", loading: "Đang tải tồn", config: "Cài đặt", tagunknown: "Chưa rõ tem",
+    byid: "Theo lô (ID)", longname: "Tên dài", loading: "Đang tải tồn", config: "Cài đặt", tagunknown: "Chưa rõ tem", notag: "Không dán tem",
   };
   for (const n of DEMO_NAMES) demoBtn(names[n], () => showResult(demoResult(n)));
   demoBtn("Chi tiết", () => openDetail(current || history[0]));
@@ -202,7 +202,7 @@ function startDemo() {
   }
 }
 
-const APP_VERSION = "web 0.1.0";
+const APP_VERSION = "web 0.2.0";
 
 /**
  * The real localStorage when the browser lets us read it, else null: createSettings then keeps
@@ -221,14 +221,23 @@ async function startReal() {
   try {
     mods = await Promise.all([
       import("./settings.js"), import("./resolver.js"), import("./scanner.js"), import("./feedback.js"),
+      import("./notag.js"),
     ]);
   } catch (e) {
     ui.showSetupNeeded("Không tải được ứng dụng. Tải lại trang.");
     return;
   }
-  const [settingsMod, resolverMod, scanner, feedback] = mods;
-  const settings = settingsMod.createSettings(pickStorage());
-  const resolver = resolverMod.createResolver(settings, {});
+  const [settingsMod, resolverMod, scanner, feedback, noTagMod] = mods;
+  const storage = pickStorage();
+  const settings = settingsMod.createSettings(storage);
+  // Products that get no RFID label: read from this site now (the first scan waits for it) and
+  // again every hour while the page stays open.
+  const noTag = noTagMod.createNoTag({
+    storage,
+    url: new URL("../" + noTagMod.DATA_PATH, import.meta.url).href,
+  });
+  noTag.ready();
+  const resolver = resolverMod.createResolver(settings, { noTag });
   const controller = createController({
     ui,
     settings,
@@ -254,6 +263,7 @@ async function startReal() {
     },
     readSetupFragment: settingsMod.readSetupFragment,
     version: APP_VERSION,
+    noTag,
   });
   await controller.start();
 }

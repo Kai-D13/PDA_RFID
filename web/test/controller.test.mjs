@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createController, createTagScreen } from "../js/controller.js";
 import {
-  LookupResult, TEM_THUONG, TEM_GAP, ERROR, CONFIG, TAG_UNKNOWN, UNCONFIGURED,
+  LookupResult, TEM_THUONG, TEM_GAP, ERROR, CONFIG, TAG_UNKNOWN, UNCONFIGURED, NO_TAG,
 } from "../js/result.js";
 import { createSettings } from "../js/settings.js";
 import * as R from "../js/resolver.js";
@@ -200,7 +200,7 @@ function setup(opts) {
     play(k) { plays.push(k); },
   };
   const readSetupFragment = o.readSetupFragment || (() => null);
-  const c = createController({ ui, settings, resolver, scanner, feedback, env: e.env, logic: o.logic || logic, circa: H, readSetupFragment, version: "web test" });
+  const c = createController({ ui, settings, resolver, scanner, feedback, env: e.env, logic: o.logic || logic, circa: H, readSetupFragment, version: "web test", noTag: o.noTag });
   return { c, ui, settings, resolver, scanner, feedback, plays, readSetupFragment, ...e };
 }
 
@@ -438,7 +438,7 @@ test("scan: loading card, result, beep, vibrate, history and counters", async ()
   assert.deepEqual(t.plays, ["single"]);
   const hist = t.ui.last("renderHistory");
   assert.deepEqual(hist[1], [r]);
-  assert.deepEqual(hist[2], { thuong: 1, gap: 0, other: 0 });
+  assert.deepEqual(hist[2], { thuong: 1, gap: 0, none: 0, other: 0 });
   const err = res({ status: ERROR, error: "x" });
   t.scanner.starts[0].args.onCode({ text: "BAD" });
   await flush();
@@ -447,7 +447,7 @@ test("scan: loading card, result, beep, vibrate, history and counters", async ()
   assert.deepEqual(t.plays, ["single", "error"]);
   assert.equal(t.nav.vibes.length, 1);
   assert.deepEqual(t.ui.last("renderHistory")[1], [err, r]);
-  assert.deepEqual(t.ui.last("renderHistory")[2], { thuong: 1, gap: 0, other: 1 });
+  assert.deepEqual(t.ui.last("renderHistory")[2], { thuong: 1, gap: 0, none: 0, other: 1 });
 });
 
 test("scan: empty code after cleaning is ignored", async () => {
@@ -476,7 +476,7 @@ test("scan: two scans back to back are resolved and shown strictly in order", as
   assert.deepEqual(t.ui.of("renderResult").filter((c) => c[1]).map((c) => c[1]), [r2]);
   assert.deepEqual(t.plays, ["double"]);
   assert.deepEqual(t.ui.last("renderHistory")[1], [r2, r1], "history keeps scan order");
-  assert.deepEqual(t.ui.last("renderHistory")[2], { thuong: 1, gap: 1, other: 0 });
+  assert.deepEqual(t.ui.last("renderHistory")[2], { thuong: 1, gap: 1, none: 0, other: 0 });
 });
 
 test("scan: a resolver rejection becomes an error result", async () => {
@@ -520,7 +520,7 @@ test("CONFIG result re-runs the boot checks (key arrived, store missing)", async
   assert.equal(t.plays.at(-1), "ack");
   assert.equal(t.resolver.calls.stores, 1);
   assert.equal(t.ui.last("showStorePicker")[1].length, 1);
-  assert.deepEqual(t.ui.of("renderHistory").at(-1)[2], { thuong: 0, gap: 0, other: 0 }, "settings QR not counted");
+  assert.deepEqual(t.ui.of("renderHistory").at(-1)[2], { thuong: 0, gap: 0, none: 0, other: 0 }, "settings QR not counted");
 });
 
 // ---- extras
@@ -789,7 +789,7 @@ test("history: clear empties the list and the counters", async () => {
   t.ui.onClearHistory();
   const h = t.ui.last("renderHistory");
   assert.deepEqual(h[1], []);
-  assert.deepEqual(h[2], { thuong: 0, gap: 0, other: 0 });
+  assert.deepEqual(h[2], { thuong: 0, gap: 0, none: 0, other: 0 });
 });
 
 // ---- network badge
@@ -990,7 +990,7 @@ test("#8 clearing the settings drops lookups and extras still in flight", async 
   await flush();
   assert.equal(t.plays.length, playsBefore, "no beep on the setup screen");
   assert.deepEqual(t.ui.last("renderHistory")[1], []);
-  assert.deepEqual(t.ui.last("renderHistory")[2], { thuong: 0, gap: 0, other: 0 });
+  assert.deepEqual(t.ui.last("renderHistory")[2], { thuong: 0, gap: 0, none: 0, other: 0 });
   assert.equal(t.ui.last("renderResult")[1], null);
   assert.equal(r.stockLoading, false);
   assert.equal(r.stock, null, "extras from before the clear are not applied");
@@ -2005,4 +2005,106 @@ test("tag #8: real resolver + circa.js: the PUT of a Client save and of a Global
   assert.ok(puts[1].url.endsWith("/v1/product/admin/" + PID + "/rfid-tag-type"), puts[1].url);
   assert.equal(puts[1].headers["X-Client-Id"], "1");
   assert.equal(puts[1].body, '{"product_id":' + PID + ',"type_tag":"temthuong","rfid_unit_code":"box","rfid_unit_name":"hộp"}');
+});
+
+// ---- products that get no RFID label
+
+function listOf(ids) {
+  return { contains: (id) => ids.indexOf(Number(id)) >= 0, infoLabel: () => ids.length + " SP · cập nhật 15/12/2026" };
+}
+
+test("no tag: its own beep, a buzz, its own counter; stock, NW and parent still load", async () => {
+  const t = await started();
+  const r = await scanProduct(t, { status: NO_TAG, tagType: null, rfidUnit: null, tagSource: "Danh sách không dán tem · cập nhật 15/12/2026" });
+  assert.deepEqual(t.plays, ["triple"]);
+  assert.equal(t.nav.vibes.length, 1);
+  assert.deepEqual(t.ui.last("renderHistory")[2], { thuong: 0, gap: 0, none: 1, other: 0 });
+  assert.equal(t.ui.last("renderResult")[1], r);
+  assert.deepEqual(t.resolver.calls.extra, [[5, false]]);
+  assert.deepEqual(t.resolver.calls.nw, [[5, false]]);
+  assert.deepEqual(t.resolver.calls.parent, [["CODE1", false]]);
+  t.ui.onClearHistory();
+  assert.deepEqual(t.ui.last("renderHistory")[2], { thuong: 0, gap: 0, none: 0, other: 0 });
+});
+
+test("no tag: LÀM MỚI with the real logic keeps KHÔNG DÁN TEM whatever Circa's configuration says", async () => {
+  const t = await started({ logic: realLogic });
+  const r = await scanProduct(t, { status: NO_TAG, tagType: null, rfidUnit: null, tagSource: "Danh sách không dán tem" });
+  const cfg = Object.assign(C.TagConfig(), { productId: 5, typeTag: "temgap", configured: true, unitName: "lốc", global: true });
+  t.resolver.pending.extra[0].resolve({ stock: stockOf("s1"), detail: null, error: null, tag: cfg });
+  await flush();
+  assert.equal(r.status, NO_TAG);
+  assert.equal(r.tagType, null);
+  assert.equal(r.rfidUnit, null);
+  assert.equal(r.stock.storeId, "s1", "the stock of the refresh is applied");
+  t.ui.onRefresh(r);
+  await flush();
+  t.resolver.pending.extra.at(-1).resolve({ stock: stockOf("s1"), detail: null, error: null, tag: cfg });
+  await flush();
+  assert.equal(r.status, NO_TAG);
+});
+
+test("no tag: after a save on the tag screen the rows of that product are not marked CHƯA RÕ or re-tagged", async () => {
+  const t = await started({ logic: realLogic });
+  const r = await openTag(t);
+  r.status = NO_TAG;
+  r.tagType = null;
+  r.rfidUnit = null;
+  t.resolver.pending.extra.forEach((d) => d.resolve({ stock: null, detail: null, error: null, tag: null }));
+  t.resolver.pending.nw.forEach((d) => d.resolve({ stock: null, error: null, setup: false }));
+  t.resolver.pending.parent.forEach((d) => d.resolve({ run: null, error: null }));
+  await flush();
+  await loaded(t);
+  tagH(t).onPickType("temgap");
+  tagH(t).onPickUnit(1);
+  tagH(t).onSave();
+  await flush();
+  t.resolver.tagPending.save[0].resolve(okReply(parsed(CFG_SAVED, false)));
+  await flush();
+  tagH(t).onRequestClose();
+  await flush();
+  assert.deepEqual(t.resolver.calls.extra.at(-1), [PID, true]);
+  // Circa could not be read: a tag row would become CHƯA RÕ, this one stays as the list says.
+  t.resolver.pending.extra.at(-1).resolve({ stock: null, detail: null, error: "Circa lỗi HTTP 500", tag: null });
+  await flush();
+  assert.equal(r.status, NO_TAG);
+  assert.equal(r.warning, null);
+  // And when Circa answers with the saved tag type it is not applied either.
+  t.ui.onRefresh(r);
+  await flush();
+  t.resolver.pending.extra.at(-1).resolve({ stock: null, detail: null, error: null, tag: parsed(CFG_SAVED, false) });
+  await flush();
+  assert.equal(r.status, NO_TAG);
+  assert.equal(r.tagType, null);
+});
+
+test("no tag: the tag screen says a product is on the list and still lets it be saved", async () => {
+  const t = await started({ noTag: listOf([PID]) });
+  await openTag(t);
+  await loaded(t);
+  const vm = tagVm(t);
+  assert.equal(vm.status.text, "Sản phẩm này nằm trong danh sách không dán tem RFID. App vẫn báo KHÔNG DÁN TEM dù cấu hình ở đây là gì.");
+  assert.equal(vm.status.warn, true);
+  assert.equal(vm.status.bad, false);
+  assert.equal(vm.status.retry, false);
+  assert.notEqual(vm.editor, null);
+  tagH(t).onPickType("temgap");
+  tagH(t).onPickUnit(1);
+  assert.equal(tagVm(t).canSave, true);
+  const other = await started({ noTag: listOf([1]) });
+  await openTag(other);
+  await loaded(other);
+  assert.equal(tagVm(other).status.text, "", "no note for a product that is not on the list");
+});
+
+test("no tag: the settings sheet shows how many products the list holds", async () => {
+  const t = await started({ noTag: listOf([1, 2, 3]) });
+  t.ui.onOpenSettings();
+  await flush();
+  const vm = t.ui.last("openSettings")[1];
+  assert.deepEqual(vm.rows.find((x) => x.label === "DS không dán tem"), { label: "DS không dán tem", value: "3 SP · cập nhật 15/12/2026" });
+  const plain = await started();
+  plain.ui.onOpenSettings();
+  await flush();
+  assert.equal(plain.ui.last("openSettings")[1].rows.some((x) => x.label === "DS không dán tem"), false);
 });
