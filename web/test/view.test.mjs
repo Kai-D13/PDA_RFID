@@ -1226,3 +1226,126 @@ test("tagScreenView: amber status and notice for an uncertain save", () => {
   const d = V.tagScreenView(tagState(Object.assign({}, same, { selType: "temgap", notice: "x" })), TAG_H).editor;
   assert.ok(d.msg.text.startsWith("Sẽ đổi"), "a new pick wins over the notice");
 });
+
+test("videoBox: the video element takes the shape of the camera frame and fills the square stage", () => {
+  // Landscape frame: full height, wider than the stage (the sides are clipped).
+  assert.deepEqual(V.videoBox(1920, 1080), { width: "177.78%", height: "100%" });
+  // Portrait frame, as a phone held upright gives: full width, taller than the stage.
+  assert.deepEqual(V.videoBox(1080, 1920), { width: "100%", height: "177.78%" });
+  assert.deepEqual(V.videoBox(720, 720), { width: "100%", height: "100%" });
+  assert.deepEqual(V.videoBox(1440, 1080), { width: "133.33%", height: "100%" });
+  // No frame yet.
+  for (const [w, h] of [[0, 0], [0, 1080], [1920, 0], [undefined, undefined], [NaN, 5], [-1, 5]]) {
+    assert.deepEqual(V.videoBox(w, h), { width: "100%", height: "100%" });
+  }
+});
+
+test("videoBox: the guide (middle 60% of the stage) is the square the scanner decodes", async () => {
+  const { cropRect } = await import("../js/scanner.js");
+  for (const [w, h] of [[1920, 1080], [1080, 1920], [1280, 720], [720, 1280], [3840, 2160], [1440, 1080], [640, 640]]) {
+    const box = V.videoBox(w, h);
+    // Stage of 1000 x 1000 CSS px: the element is centred in it, one frame pixel = scale CSS px.
+    const elW = parseFloat(box.width) * 10, elH = parseFloat(box.height) * 10;
+    const scale = elW / w;
+    assert.ok(Math.abs(elH / h - scale) < 0.001, "the element has the shape of the frame " + w + "x" + h);
+    assert.ok(elW >= 999.9 && elH >= 999.9, "the stage is filled");
+    const crop = cropRect(w, h);
+    // The crop, in stage coordinates.
+    const left = (1000 - elW) / 2 + crop.sx * scale, top = (1000 - elH) / 2 + crop.sy * scale, side = crop.side * scale;
+    assert.ok(Math.abs(left - 200) < 2 && Math.abs(top - 200) < 2 && Math.abs(side - 600) < 2,
+      w + "x" + h + ": crop at " + left.toFixed(1) + "," + top.toFixed(1) + " side " + side.toFixed(1));
+  }
+});
+
+// ---- lost stock (location WH-MISSING, "Kho thất lạc"): not counted, but said
+
+const LOST_STOCK_2271 = '{"success":true,"data":{"list":['
+  + '{"sku":"CIRCA.STA-SCA-002","product_id":2271,"base_unit":"viên","on_hand_qty":125,"available_qty":100,'
+  + '"seller_code":"CIRCA","items":['
+  + '{"location_code":"WH-MISSING","location_name":"Kho thất lạc","on_hand_qty":25,"available_qty":25,"details":['
+  + '{"lot_date":"060425-290428","on_hand_qty":5,"doc_code":"PO1"},'
+  + '{"lot_date":"440626-270629","on_hand_qty":20,"doc_code":"PO2"}]},'
+  + '{"location_code":"General","location_name":"General","on_hand_qty":100,"available_qty":100,"details":['
+  + '{"lot_date":"490726-150729","on_hand_qty":100,"doc_code":"PO3"}]}]}'
+  + '],"total":1,"limit":50,"page":1}}';
+
+function lostResult(text, id) {
+  const stock = C.parseStock(text, id);
+  stock.fetchedAt = at(9, 0, 0);
+  stock.storeId = "s58";
+  stock.storeName = "CIRCA BEVERLY";
+  return res({ productId: id, byProductId: true, stock });
+}
+
+test("lost stock: the main line gives the shelf stock and names the lost quantity", () => {
+  const r = lostResult(LOST_STOCK_2271, 2271);
+  assert.equal(V.stockLine(r).text, "Tồn POS: 100 viên · thất lạc 25 viên");
+  // The history chip stays short: the shelf stock only.
+  assert.equal(V.historyRow(r).stock, "POS 100 viên");
+  // "Theo lô" lists what can be picked.
+  const lots = V.lotRows(r);
+  assert.equal(lots.title, "THEO LÔ (1)");
+  assert.equal(lots.rows[0].head, "Lô 490726 · HSD 15/07/2029");
+  assert.equal(lots.rows[0].where, "CIRCA.STA-SCA-002 · General");
+
+  const d = V.detailView(r, {});
+  assert.equal(d.stock.total, "Tồn POS: 100 viên");
+  // Shelf stock = what can be sold here, so no "có thể bán" line; the lost stock is spelled out.
+  assert.equal(d.stock.sub, "CIRCA BEVERLY · cập nhật 09:00:00 · thất lạc 25 viên (không tính vào tồn)");
+  assert.deepEqual(d.stock.lines.map((l) => l.text), [
+    "Kho thất lạc (WH-MISSING): 25 viên",
+    "Lô 060425 · HSD 29/04/2028 · 5 viên · PO1",
+    "Lô 440626 · HSD 27/06/2029 · 20 viên · PO2",
+    "General: 100 viên",
+    "Lô 490726 · HSD 15/07/2029 · 100 viên · PO3",
+  ]);
+});
+
+test("lost stock: a product that is only lost reads as no stock", () => {
+  const text = '{"success":true,"data":{"list":['
+    + '{"sku":"CIRCA.AKC62AXH","product_id":879872,"base_unit":"miếng","on_hand_qty":40,"available_qty":0,'
+    + '"seller_code":"CIRCA","items":['
+    + '{"location_code":"WH-MISSING","location_name":"Kho thất lạc","on_hand_qty":40,"available_qty":40,"details":['
+    + '{"lot_date":"BD09A-070728","on_hand_qty":40,"doc_code":"PO4"}]}]}],"total":1}}';
+  const r = lostResult(text, 879872);
+  assert.equal(V.stockLine(r).text, "Tồn POS: 0 miếng · thất lạc 40 miếng");
+  assert.equal(V.lotRows(r), null);
+  const d = V.detailView(r, {});
+  assert.equal(d.stock.total, "Tồn POS: 0 miếng");
+  assert.equal(d.stock.sub, "CIRCA BEVERLY · cập nhật 09:00:00 · thất lạc 40 miếng (không tính vào tồn)");
+  // No lost stock: nothing is added.
+  const plain = lostResult(R_STOCK_4751, 4751);
+  assert.equal(V.stockLine(plain).text, "Tồn POS: 34 viên");
+  assert.ok(!V.detailView(plain, {}).stock.sub.includes("thất lạc"));
+});
+
+test("lost stock: the history shows one line out of the shelf, named", () => {
+  const mv = (atIso, type, dir, qty, lot, loc, code, ref) => '{"id":"x","product_id":2271,"base_quantity":' + qty
+    + ',"lot_date":"' + lot + '","type":"' + type + '","ref_number":"' + ref + '","location":{"name":"' + loc
+    + '","code":"' + code + '"},"created_at":"' + atIso + '","sku_code":"CIRCA.STA-SCA-002","quantity_change_direction":"' + dir + '"}';
+  const h = C.parseHistory('{"success":true,"data":{"allocations":['
+    + mv("2026-12-18T02:00:00Z", "CHANGE_QUANTITY_DECREASE", "DECREASE", 2, "060425-290428", "Kho thất lạc", "WH-MISSING", "ADQ2") + ","
+    + mv("2026-12-18T02:00:00Z", "CHANGE_QUANTITY_INCREASE", "INCREASE", 2, "060425-290428", "General", "General", "ADQ2") + ","
+    + mv("2026-12-16T11:30:38Z", "CHANGE_QUANTITY_INCREASE", "INCREASE", 25, "440626-270629", "Kho thất lạc", "WH-MISSING", "ADQ1") + ","
+    + mv("2026-12-16T11:30:38Z", "CHANGE_QUANTITY_DECREASE", "DECREASE", 25, "440626-270629", "General", "General", "ADQ1") + ","
+    + mv("2026-12-10T11:07:20Z", "CHANGE_QUANTITY_INCREASE", "INCREASE", 1, "490726-150729", "General", "General", "ADQ0")
+    + "]}}", 2271);
+  h.fetchedAt = C.parseIso("2026-12-23T10:00:00Z");
+  h.onHandNow = 100;
+  h.baseUnit = "viên";
+  const v = V.stockHistoryView({ result: lostResult(LOST_STOCK_2271, 2271), history: h, loading: false, error: null });
+  assert.equal(v.moves.length, 3);
+  assert.ok(v.moves[0].title.endsWith("Tìm lại từ thất lạc"));
+  assert.equal(v.moves[0].qty, "+2");
+  assert.ok(v.moves[1].title.endsWith("Chuyển sang thất lạc"));
+  assert.equal(v.moves[1].qty, "-25");
+  assert.equal(v.moves[1].qtyTone, "bad");
+  assert.ok(v.moves[1].lot.endsWith("General"));
+  assert.ok(v.moves[2].title.endsWith("Điều chỉnh tăng"));
+  const row = (l) => v.summary.find((x) => x.label.startsWith(l));
+  assert.equal(row("Tồn đầu kỳ").value, "122 viên");
+  assert.equal(row("Nhập").value, "+3");
+  assert.equal(row("Xuất").value, "-25");
+  assert.equal(row("Tồn hiện tại").value, "100 viên");
+  assert.equal(v.summary.some((x) => x.label === "Chuyển nội bộ chưa khớp"), false);
+});

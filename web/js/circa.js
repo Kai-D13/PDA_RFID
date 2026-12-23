@@ -104,9 +104,16 @@ export function LotRow() {
   return { lot: null, expiry: null, sku: null, location: null, onHand: 0, expiryKey: INT_MAX };
 }
 
-/** One stock movement from /v1/inventory/history. sign: +1 in, -1 out, 0 neither. */
+/**
+ * One stock movement from /v1/inventory/history. sign: +1 in, -1 out, 0 neither.
+ * missing: the move is in the lost-stock location, which is not part of the store's stock.
+ * lost: a shelf move whose other half is in the lost-stock location (written off as lost, or found again).
+ */
 export function Move() {
-  return { time: 0, type: null, sign: 0, qty: 0, lot: null, expiry: null, sku: null, location: null, ref: null, doc: null };
+  return {
+    time: 0, type: null, sign: 0, qty: 0, lot: null, expiry: null, sku: null, location: null, ref: null, doc: null,
+    missing: false, lost: false,
+  };
 }
 
 /** Every movement Circa has for one product in one store (it has no date filter). */
@@ -119,17 +126,30 @@ export function HistoryView() {
   return { moves: [], days: 0, from: 0, to: 0, opening: 0, in: 0, out: 0, internalNet: 0, closing: 0 };
 }
 
+/**
+ * Location Circa moves stock to when a count does not find it ("Kho thất lạc"). Circa keeps that
+ * quantity in a SKU's on_hand_qty; the store does not have it, so it is taken out here.
+ */
+export const MISSING_LOCATION = "WH-MISSING";
+
+/** missing: the lost-stock location, shown but not counted as stock. */
 export function Location() {
-  return { code: null, name: null, onHand: 0, lots: [] };
+  return { code: null, name: null, onHand: 0, missing: false, lots: [] };
 }
 
+/** onHand: what the store holds (Circa's on-hand quantity less the lost stock); missing: the lost stock. */
 export function SkuStock() {
-  return { sku: null, sellerCode: null, onHand: 0, locations: [] };
+  return { sku: null, sellerCode: null, onHand: 0, missing: 0, locations: [] };
 }
 
-/** Stock of one product in one store, summed over its SKUs (one per seller). */
+/**
+ * Stock of one product in one store, summed over its SKUs (one per seller). onHand is what the
+ * store holds; missing is the quantity in the lost-stock location, which onHand leaves out.
+ */
 export function Stock() {
-  return { productId: -1, baseUnit: null, onHand: 0, available: 0, skus: [], fetchedAt: 0, storeId: "", storeName: null };
+  return {
+    productId: -1, baseUnit: null, onHand: 0, missing: 0, available: 0, skus: [], fetchedAt: 0, storeId: "", storeName: null,
+  };
 }
 
 // ------------------------------------------------------------------ instance methods of the Java models
@@ -965,6 +985,8 @@ export function parseStock(text, productId) {
       loc.code = str(it, "location_code");
       loc.name = str(it, "location_name");
       loc.onHand = optDouble(it, "on_hand_qty", 0);
+      loc.missing = equalsIgnoreCase(MISSING_LOCATION, loc.code);
+      if (loc.missing) k.missing += loc.onHand;
       const det = optArray(it, "details");
       for (let m = 0; det !== null && m < det.length; m++) {
         const l = getObjectAt(det, m);
@@ -979,7 +1001,9 @@ export function parseStock(text, productId) {
       }
       k.locations.push(loc);
     }
+    k.onHand -= k.missing;
     s.onHand += k.onHand;
+    s.missing += k.missing;
     s.available += optDouble(o, "available_qty", 0);
     s.skus.push(k);
   }
@@ -1018,13 +1042,15 @@ function expiryKey(expiry) {
 
 /**
  * The stock as a flat list, one row per lot in a location of a SKU, nearest expiry first
- * (the one to pick first). Rows without stock are left out.
+ * (the one to pick first). Rows without stock are left out, and so is lost stock: nobody can
+ * pick it.
  */
 export function lotRows(s) {
   const out = [];
   if (s == null) return out;
   for (const k of s.skus) {
     for (const loc of k.locations) {
+      if (loc.missing) continue;
       for (const lot of loc.lots) {
         if (Math.abs(lot.onHand) < 1e-9) continue;
         const r = LotRow();
@@ -1076,6 +1102,9 @@ export function parseHistory(text, productId) {
   const data = getObject(parseObject(text), "data");
   const h = History();
   const rows = optArray(data, "allocations");
+  // "ref|sku|lot|sign" of every move in the lost-stock location, to find its other half.
+  const lostKeys = new Set();
+  const keys = [];
   for (let i = 0; rows !== null && i < rows.length; i++) {
     const o = objAt(rows, i);
     // Same guard as the stock: never mix in another product if the filter is ignored.
@@ -1089,21 +1118,37 @@ export function parseHistory(text, productId) {
     const dir = str(o, "quantity_change_direction");
     m.sign = equalsIgnoreCase("INCREASE", dir) ? 1 : equalsIgnoreCase("DECREASE", dir) ? -1 : 0;
     m.qty = optDouble(o, "base_quantity", 0);
-    const lot = splitLot(str(o, "lot_date"));
+    const lotDate = str(o, "lot_date");
+    const lot = splitLot(lotDate);
     m.lot = lot[0];
     m.expiry = lot[1];
     m.sku = str(o, "sku_code");
     const loc = optObject(o, "location");
     if (loc !== null) {
       m.location = str(loc, "name");
-      if (m.location === null) m.location = str(loc, "code");
+      const code = str(loc, "code");
+      if (m.location === null) m.location = code;
+      m.missing = equalsIgnoreCase(MISSING_LOCATION, code);
     }
     m.ref = str(o, "ref_number");
     const sd = optObject(o, "simple_location_detail");
     if (sd !== null) m.doc = str(sd, "doc_code");
     h.moves.push(m);
+    // The other half of a move has the same document, SKU and lot, and the opposite direction.
+    const key = m.ref === null || m.sign === 0 ? null : m.ref + "|" + m.sku + "|" + lotDate + "|";
+    keys.push(key === null ? null : key + m.sign);
+    if (key !== null && m.missing) lostKeys.add(key + (-m.sign));
+  }
+  for (let i = 0; i < h.moves.length; i++) {
+    const m = h.moves[i];
+    m.lost = !m.missing && isAdjustment(m.type) && keys[i] !== null && lostKeys.has(keys[i]);
   }
   return h;
+}
+
+/** A quantity correction (document "ADQ..."): a stock count, or stock moved to / from the lost-stock location. */
+export function isAdjustment(type) {
+  return type === "CHANGE_QUANTITY_INCREASE" || type === "CHANGE_QUANTITY_DECREASE";
 }
 
 /**
@@ -1162,13 +1207,30 @@ export function moveLabel(type) {
   if (type === "COMPLETED_TRANSFER_IN") return "Rời khu nhận (chuyển kho)";
   if (type === "TRANSFER_LOCATION_IN") return "Chuyển vị trí (đến)";
   if (type === "TRANSFER_LOCATION_OUT") return "Chuyển vị trí (đi)";
+  if (type === "CHANGE_QUANTITY_INCREASE") return "Điều chỉnh tăng";
+  if (type === "CHANGE_QUANTITY_DECREASE") return "Điều chỉnh giảm";
   return type;
+}
+
+/** Name of a movement line: stock written off as lost, or found again, is said in so many words. */
+export function moveTitle(m) {
+  if (m.lost && m.sign < 0) return "Chuyển sang thất lạc";
+  if (m.lost && m.sign > 0) return "Tìm lại từ thất lạc";
+  return moveLabel(m.type);
+}
+
+/** "thất lạc 25 viên" when Circa holds lost stock of the product in this store, else null. */
+export function missingNote(s) {
+  if (s == null || s.missing == null || Math.abs(s.missing) < 1e-9) return null;
+  return "thất lạc " + qty(s.missing) + (s.baseUnit != null ? " " + s.baseUnit : "");
 }
 
 /**
  * The movements of the last `days` days before `now`, newest first, and the totals:
  * opening = stock now - everything that happened in the period; "in"/"out" count only moves
  * that cross the store's door, so opening + in - out (+ internalNet) = closing.
+ * Moves in the lost-stock location are left out: that stock is not the store's (the stock now
+ * does not count it either), so stock written off as lost is one "out" from the shelf.
  */
 export function historyView(h, now, days) {
   const v = HistoryView();
@@ -1178,7 +1240,7 @@ export function historyView(h, now, days) {
   v.closing = h.onHandNow;
   let net = 0;
   for (const m of h.moves) {
-    if (m.time < v.from || m.time > now) continue;
+    if (m.time < v.from || m.time > now || m.missing) continue;
     v.moves.push(m);
     net += signed(m);
     if (isInternal(m.type)) v.internalNet += signed(m);

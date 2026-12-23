@@ -399,20 +399,33 @@ test("camera: a camera that ends by itself shows the button", async () => {
 
 // ---- zoom
 
-test("zoom: defaults to 2x when supported, toggle remembers the choice", async () => {
+test("zoom: stays at 1x unless chosen, toggle remembers the choice", async () => {
   const t = await started({ zoom: { min: 1, max: 4 } });
-  assert.deepEqual(t.scanner.zooms, [2]);
+  assert.deepEqual(t.scanner.zooms, [], "the camera is already at 1x: nothing is asked of it");
   const z = t.ui.last("setZoomControl");
-  assert.equal(z[1].value, 2);
-  await z[1].onChange(1);
+  assert.equal(z[1].value, 1);
+  await z[1].onChange(2);
+  assert.deepEqual(t.scanner.zooms, [2]);
+  assert.equal(t.settings.prefs.zoom, "2");
+  assert.equal(t.ui.last("setZoomControl")[1].value, 2);
+  await t.ui.last("setZoomControl")[1].onChange(1);
   assert.deepEqual(t.scanner.zooms, [2, 1]);
   assert.equal(t.settings.prefs.zoom, "1");
-  assert.equal(t.ui.last("setZoomControl")[1].value, 1);
+});
+
+test("zoom: a remembered 2x is applied; a camera that starts elsewhere is brought to 1x", async () => {
+  const two = await started({ zoom: { min: 1, max: 4 }, settings: { prefs: { zoom: "2" } } });
+  assert.deepEqual(two.scanner.zooms, [2]);
+  assert.equal(two.ui.last("setZoomControl")[1].value, 2);
+  // A camera whose own zoom is not 1 (the fake starts at its minimum, 0.5 here).
+  const wide = await started({ zoom: { min: 0.5, max: 4 } });
+  assert.deepEqual(wide.scanner.zooms, [1]);
+  assert.equal(wide.ui.last("setZoomControl")[1].value, 1);
 });
 
 test("zoom: a remembered 1x is kept; unsupported or max below 2 shows no toggle", async () => {
   const a = await started({ zoom: { min: 1, max: 4 }, settings: { prefs: { zoom: "1" } } });
-  assert.deepEqual(a.scanner.zooms, [1]);
+  assert.deepEqual(a.scanner.zooms, []);
   const b = await started({});
   assert.deepEqual(b.scanner.zooms, []);
   assert.equal(b.ui.last("setZoomControl")[1], null);
@@ -1014,11 +1027,12 @@ test("#8 a queued scan that never started does not call the resolver after a cle
 
 test("#9 the zoom bar goes away with the camera and a late zoom answer does not bring it back", async () => {
   const t = await started({ zoom: { min: 1, max: 4 } });
-  assert.equal(t.ui.last("setZoomControl")[1].value, 2);
+  assert.equal(t.ui.last("setZoomControl")[1].value, 1);
   t.scanner.starts[0].args.onEnded();
   await flush();
   assert.equal(t.ui.last("setZoomControl")[1], null, "hidden when the camera ends");
-  const s = await started({ zoom: { min: 1, max: 4 }, slowZoom: true });
+  // A remembered 2x: the camera is asked to zoom when it starts, and answers late.
+  const s = await started({ zoom: { min: 1, max: 4 }, slowZoom: true, settings: { prefs: { zoom: "2" } } });
   await flush();
   s.doc.visibilityState = "hidden";
   s.doc.fire("visibilitychange");

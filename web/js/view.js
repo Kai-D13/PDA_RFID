@@ -24,6 +24,22 @@ export const MAX_HISTORY = 200; // MainActivity.MAX_HISTORY
 // ---- fixed texts
 export const SETUP_NEEDED = "Chưa cài đặt. Mở link cài đặt do quản lý gửi để dùng.";
 export const SCAN_HINT = "Giữ máy cách tem khoảng 20 cm";
+
+/**
+ * CSS size of the <video> inside the square camera stage (it is centred there and the stage clips
+ * it): the element gets the shape of the camera frame and is just large enough to fill the square.
+ * The middle of the frame then fills the stage whatever the browser does with object-fit, so the
+ * guide (the middle 60% of the stage) is exactly the square scanner.js decodes (60% of the shorter
+ * side). Seen on an iPhone (16/12/2026): the frame was drawn whole inside the square, as a narrow
+ * strip, and the guide covered far more than the decoded area.
+ */
+export function videoBox(videoWidth, videoHeight) {
+  if (!(videoWidth > 0) || !(videoHeight > 0)) return { width: "100%", height: "100%" };
+  const pct = (ratio) => (Math.round(ratio * 10000) / 100) + "%";
+  return videoWidth >= videoHeight
+    ? { width: pct(videoWidth / videoHeight), height: "100%" }
+    : { width: "100%", height: pct(videoHeight / videoWidth) };
+}
 export const FIND_HINT = "Nhập product ID";
 export const FIND_BUTTON = "TÌM ID";
 export const FIND_CANCEL = "HỦY";
@@ -153,6 +169,8 @@ export const runLine = nextwaves.runLine;
 export const tagLabel = circa.tagLabel;
 export const tagLine = circa.tagLine;
 export const moveLabel = circa.moveLabel;
+export const moveTitle = circa.moveTitle;
+export const missingNote = circa.missingNote;
 export const isInternal = circa.isInternal;
 export const lotRowsFromStock = circa.lotRows;
 export const buildHistoryView = circa.historyView;
@@ -295,9 +313,11 @@ export function stockLine(r) {
   const bad = r.stock == null && !r.stockLoading;
   // A failed refresh keeps the last numbers of the same store; say they are not fresh.
   const stale = r.stock != null && !r.stockLoading && r.stockError != null;
+  // Lost stock is not in the number; say it is there so a count against Circa still adds up.
+  const lost = missingNote(r.stock);
   return {
     visible: true,
-    text: "Tồn POS: " + s + (stale ? "  (chưa làm mới được, số lúc " + timeHms(r.stock.fetchedAt) + ")" : ""),
+    text: "Tồn POS: " + s + (lost != null ? " · " + lost : "") + (stale ? "  (chưa làm mới được, số lúc " + timeHms(r.stock.fetchedAt) + ")" : ""),
     tone: bad ? "bad" : stale ? "stale" : "normal",
   };
 }
@@ -455,6 +475,8 @@ function stockSection(r) {
   if (s.storeName != null && s.storeName !== "") sub += s.storeName + " · ";
   sub += "cập nhật " + timeHms(s.fetchedAt);
   if (Math.abs((s.available == null ? s.onHand : s.available) - s.onHand) > 1e-9) sub += " · có thể bán " + qty(s.available);
+  const lost = missingNote(s);
+  if (lost != null) sub += " · " + lost + " (không tính vào tồn)";
   if (r.stockLoading) sub += " · đang làm mới…";
   if (r.stockError != null) sub += "\nLàm mới lỗi: " + r.stockError;
   out.sub = sub;
@@ -648,7 +670,7 @@ function moveRow(m) {
   if (m.sku != null) doc += (doc ? " · " : "") + m.sku;
   const signed = m.sign * m.qty;
   return {
-    title: shortDateTime(m.time) + "  " + moveLabel(m.type) + (internal ? " · nội bộ" : ""),
+    title: shortDateTime(m.time) + "  " + moveTitle(m) + (internal ? " · nội bộ" : ""),
     lot,
     doc,
     qty: m.sign === 0 ? qty(m.qty) : signedQty(signed),

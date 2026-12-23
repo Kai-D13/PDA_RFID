@@ -50,6 +50,14 @@ Tham số `query` app URL-encode cả cụm (`pos_id%3D…%2Cproduct_ids%3D…`)
   `COMPLETED_TRANSFER_IN`; `TRANSFER_OUT`; `SALE_ORDERED`; `TRANSFER_LOCATION_OUT` / `_IN`.
   Các bước trong nội bộ kho (`COMPLETED_*`, `TRANSFER_LOCATION_*`) cộng lại bằng 0; **tổng có dấu của
   toàn bộ lịch sử = tồn hiện tại** (4751: nhập 190 − xuất 161 = 29, khớp `on_hand_qty`).
+- **Điều chỉnh số lượng và hàng thất lạc (23/12/2026):** `type` `CHANGE_QUANTITY_INCREASE` /
+  `CHANGE_QUANTITY_DECREASE`, `ref_number` dạng `ADQ06883`. Chuyển hàng sang thất lạc là **hai dòng cùng
+  `ref_number`, cùng lô, cùng giờ**: `DECREASE` ở `General` và `INCREASE` ở `location.code` =
+  `WH-MISSING`, nên tổng có dấu của lịch sử vẫn bằng `on_hand_qty` (gồm cả hàng thất lạc). Điều chỉnh thật
+  sau kiểm kê chỉ có một dòng. App (từ v1.6.1) bỏ mọi dòng ở `WH-MISSING` khỏi lịch sử; dòng còn lại ở kệ
+  có dòng đối ứng (cùng chứng từ, SKU, lô, ngược chiều) thì ghi "Chuyển sang thất lạc" / "Tìm lại từ thất
+  lạc". "Tìm lại" là suy từ cấu trúc, chưa thấy ca thật. Các `type` khác đã thấy mà app chưa đặt tên
+  tiếng Việt: `RETURN_ORDER`, `RETURN_PURCHASE_ORDER`, `TRANSFER_IN_RETURN`; lịch sử còn có vị trí `WH-RETURN`.
 - `lot_date` = `<số lô>-<ddMMyy>`: `429457-080930` ↔ `location_detail.expired_date`
   `2030-09-07T17:00:00Z` (= 08/09/2030 giờ VN); đúng với cả 6 lô của 4751. App tách HSD từ đuôi này
   (`CircaClient.splitLot`), dùng cho cả danh sách lô của tồn kho (API tồn kho không trả HSD).
@@ -103,6 +111,22 @@ SP, xếp theo `product_id` tăng dần, `limit` tối đa 100, trang cuối kh�
 - Sản phẩm không có → `/product/{id}` trả 404 `NotFoundError`; tồn kho trả `list: []`.
 - `available_qty` ở cấp SKU có thể là 0 trong khi từng lô vẫn có `available_qty` > 0 (hàng ở Kho
   Inbound). App hiển thị `on_hand_qty` là con số chính.
+- **Hàng thất lạc (kiểm chứng 23/12/2026, gọi thật 4 kho):** `on_hand_qty` cấp SKU **gồm cả** hàng ở vị
+  trí `WH-MISSING` ("Kho thất lạc"). Kiểm kê chuyển hàng sang thất lạc không làm `on_hand_qty` giảm, hàng
+  chỉ đổi vị trí. Từ v1.6.1 / web 0.2.2 app lấy Tồn POS = `on_hand_qty` trừ tổng `on_hand_qty` của các
+  `items[]` có `location_code` = `WH-MISSING` (`CircaClient.MISSING_LOCATION`, so không phân biệt hoa
+  thường), và giữ số thất lạc riêng (`Stock.missing`).
+  - Ở mọi SKU có hàng thất lạc của BEVERLY, FLORITA, TAM VIET (đọc cả kho): `available_qty` cấp SKU =
+    `on_hand_qty` − `WH-MISSING`. Không dùng `available_qty` làm Tồn POS vì nó còn bỏ hàng ở Kho Inbound (dòng trên).
+    Trong `items[]` của chính `WH-MISSING`, `available_qty` lại bằng `on_hand_qty` (không dùng được).
+  - `WH-MAIN-UNPACK` ("Kho cắt liều", có ở LUMINA và TAM VIET) vẫn nằm trong `available_qty`: là hàng của
+    kho, app tính bình thường.
+  - Kho nào trong 4 kho đã đọc (thêm LUMINA) cũng có SKU dính, có SKU chỉ còn hàng thất lạc. Số liệu
+    từng kho không ghi ở đây (repo công khai).
+  - Chưa kiểm: `systemStock` của Nextwaves có gồm hàng thất lạc không; 29 kho còn lại có vị trí `WH-*`
+    nào khác không.
+- `stock/search` nhận `limit=500` (đã gọi 23/12/2026), nên đọc cả kho ~5.500 dòng hết 11 lần gọi. Một
+  product có thể có hơn một dòng SKU; app cộng các dòng.
 - `convert_rate` trong `retail_units` tính theo đơn vị gốc (`base_unit: true`), ví dụ SP 1467:
   hộp 1104, túi 24, viên 1; `is_rfid_unit` đánh dấu đơn vị dán tem (hộp). App dùng để đổi
   "3.312 viên = 3 hộp".

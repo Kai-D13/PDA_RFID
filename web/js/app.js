@@ -202,7 +202,7 @@ function startDemo() {
   }
 }
 
-const APP_VERSION = "web 0.2.0";
+const APP_VERSION = "web 0.2.2";
 
 /**
  * The real localStorage when the browser lets us read it, else null: createSettings then keeps

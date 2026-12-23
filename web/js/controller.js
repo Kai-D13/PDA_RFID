@@ -529,8 +529,13 @@ export function createController(deps) {
       ui.setZoomControl(null);
       return;
     }
-    const value = String(settings.pref("zoom", "2")) === "1" ? 1 : 2;
-    try { await handle.setZoom(value); } catch (e) { /* keep the camera's own zoom */ }
+    // 1x unless the operator chose 2x: 1x is what was measured on a real phone; an iPhone at the
+    // former default of 2x could not read a label (16/12/2026). The camera is left alone when it
+    // is already at the wanted zoom.
+    const value = String(settings.pref("zoom", "1")) === "2" ? 2 : 1;
+    if (z.current !== value) {
+      try { await handle.setZoom(value); } catch (e) { /* keep the camera's own zoom */ }
+    }
     if (gen !== camGen) return; // the camera stopped or was replaced meanwhile
     const control = (v) => ({
       value: v,

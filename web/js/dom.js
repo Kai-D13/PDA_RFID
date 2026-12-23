@@ -3,7 +3,7 @@
 import {
   cardView, panelView, historyRow, countersText, detailView, headerView, stockHistoryView,
   storeListView, findView, cameraErrorView, imageView,
-  STORE_SEARCH_HINT, STORE_CURRENT_TEXT, SCAN_HINT,
+  STORE_SEARCH_HINT, STORE_CURRENT_TEXT, SCAN_HINT, videoBox,
 } from "./view.js";
 
 const NBSP = " ";
@@ -57,6 +57,15 @@ export function mountApp(root) {
     onStockHistoryTap: null,
     onClearHistory: null,
   };
+
+  // Keep the <video> in the shape of the camera frame so the guide matches the decoded square
+  // (view.js videoBox). "resize" fires when the frame size changes: rotation, another camera, zoom.
+  function fitVideo() {
+    const box = videoBox(ui.video.videoWidth, ui.video.videoHeight);
+    ui.video.style.width = box.width;
+    ui.video.style.height = box.height;
+  }
+  for (const type of ["loadedmetadata", "resize", "playing", "emptied"]) ui.video.addEventListener(type, fitVideo);
 
   const screens = { setup: $("screenSetup"), done: $("screenDone"), stores: $("screenStores"), main: $("screenMain") };
   function show(name) {

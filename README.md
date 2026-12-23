@@ -79,14 +79,14 @@ chính app (từ 1.6.0) hoặc bằng app quét mã / camera của PDA → trang
 bản cài đặt* → mở file vừa tải → *Cập nhật*. Mã QR dùng mãi cho các bản sau. Khi có bản mới, màn quét
 của app hiện dòng vàng **Có bản mới x.y.z · bấm để cập nhật**; Cài đặt → *PHIÊN BẢN APP* có nút kiểm tra.
 
-**Cách 1 — copy file:** chép `rfid-tem-check-<phiên bản>.apk` (hiện là 1.6.0) vào thư mục `Download`
+**Cách 1 — copy file:** chép `rfid-tem-check-<phiên bản>.apk` (hiện là 1.6.1) vào thư mục `Download`
 của PDA qua USB, mở file bằng ứng dụng Tệp, cho phép "Cài ứng dụng không rõ nguồn gốc" khi máy hỏi.
 APK có khóa Nextwaves nên đừng gửi qua kênh công khai.
 
 **Cách 2 — adb:**
 
 ```bash
-adb install -r dist/rfid-tem-check-1.6.0.apk
+adb install -r dist/rfid-tem-check-1.6.1.apk
 ```
 
 Cập nhật bản mới: cài đè, giữ nguyên dữ liệu và cài đặt (vì cùng khóa ký `signing/rfidtag-release.jks`

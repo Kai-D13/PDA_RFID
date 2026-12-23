@@ -196,6 +196,132 @@ public class StockHistoryTest {
         assertEquals("0", CircaClient.signedQty(0));
     }
 
+    // ---- lost stock: location WH-MISSING ("Kho thất lạc"), which Circa keeps in on_hand_qty
+
+    /** The shape of product 2271 in BEVERLY on 23/12/2026: 100 on the shelf, 25 lost. */
+    private static final String LOST_STOCK = "{\"success\":true,\"data\":{\"list\":["
+            + "{\"sku\":\"CIRCA.STA-SCA-002\",\"product_id\":2271,\"base_unit\":\"viên\",\"on_hand_qty\":125,\"available_qty\":100,"
+            + "\"seller_code\":\"CIRCA\",\"items\":["
+            + "{\"location_code\":\"WH-MISSING\",\"location_name\":\"Kho thất lạc\",\"on_hand_qty\":25,\"available_qty\":25,\"details\":["
+            + "{\"lot_date\":\"060425-290428\",\"on_hand_qty\":5,\"doc_code\":\"PO1\"},"
+            + "{\"lot_date\":\"440626-270629\",\"on_hand_qty\":20,\"doc_code\":\"PO2\"}]},"
+            + "{\"location_code\":\"General\",\"location_name\":\"General\",\"on_hand_qty\":100,\"available_qty\":100,\"details\":["
+            + "{\"lot_date\":\"490726-150729\",\"on_hand_qty\":100,\"doc_code\":\"PO3\"}]}]}"
+            + "],\"total\":1,\"limit\":50,\"page\":1}}";
+
+    /** Product 879872 the same day: everything Circa has is lost. */
+    private static final String ONLY_LOST_STOCK = "{\"success\":true,\"data\":{\"list\":["
+            + "{\"sku\":\"CIRCA.AKC62AXH\",\"product_id\":879872,\"base_unit\":\"miếng\",\"on_hand_qty\":40,\"available_qty\":0,"
+            + "\"seller_code\":\"CIRCA\",\"items\":["
+            + "{\"location_code\":\"wh-missing\",\"location_name\":\"Kho thất lạc\",\"on_hand_qty\":40,\"available_qty\":40,\"details\":["
+            + "{\"lot_date\":\"BD09A-070728\",\"on_hand_qty\":40,\"doc_code\":\"PO4\"}]}]}"
+            + "],\"total\":1,\"limit\":50,\"page\":1}}";
+
+    @Test public void lostStockIsNotCountedAsStock() throws Exception {
+        CircaClient.Stock s = CircaClient.parseStock(LOST_STOCK, 2271);
+        assertEquals(100, s.onHand, 0);
+        assertEquals(25, s.missing, 0);
+        assertEquals(100, s.available, 0);
+        assertEquals(100, s.skus.get(0).onHand, 0);
+        assertEquals(25, s.skus.get(0).missing, 0);
+        // The location is still there to be shown, marked.
+        assertTrue(s.skus.get(0).locations.get(0).missing);
+        assertEquals(25, s.skus.get(0).locations.get(0).onHand, 0);
+        assertFalse(s.skus.get(0).locations.get(1).missing);
+        assertEquals("100 viên", CircaClient.stockLine(s, null, null));
+        assertEquals("thất lạc 25 viên", CircaClient.missingNote(s));
+        // Nobody can pick a lost lot.
+        List<CircaClient.LotRow> rows = CircaClient.lotRows(s);
+        assertEquals(1, rows.size());
+        assertEquals("490726", rows.get(0).lot);
+        assertEquals("General", rows.get(0).location);
+
+        CircaClient.Stock only = CircaClient.parseStock(ONLY_LOST_STOCK, 879872);
+        assertEquals(0, only.onHand, 0);
+        assertEquals(40, only.missing, 0);
+        assertEquals("0 miếng", CircaClient.stockLine(only, null, null));
+        assertEquals("thất lạc 40 miếng", CircaClient.missingNote(only));
+        assertTrue(CircaClient.lotRows(only).isEmpty());
+        // The history is still asked for: the SKU row is there.
+        assertEquals("[CIRCA]", CircaClient.sellers(only).toString());
+
+        CircaClient.Stock plain = CircaClient.parseStock(STOCK, 4751);
+        assertEquals(34, plain.onHand, 0);
+        assertEquals(0, plain.missing, 0);
+        assertNull(CircaClient.missingNote(plain));
+        assertNull(CircaClient.missingNote(null));
+    }
+
+    private static String moveAt(String at, String type, String dir, int qty, String lot, String loc, String code, String ref) {
+        return "{\"id\":\"x\",\"product_id\":2271,\"base_quantity\":" + qty + ",\"lot_date\":\"" + lot + "\","
+                + "\"type\":\"" + type + "\",\"ref_number\":\"" + ref + "\",\"location\":{\"name\":\"" + loc + "\",\"code\":\"" + code + "\"},"
+                + "\"created_at\":\"" + at + "\",\"sku_code\":\"CIRCA.STA-SCA-002\","
+                + "\"quantity_change_direction\":\"" + dir + "\"}";
+    }
+
+    private static final String LOST = "Kho thất lạc";
+
+    /** A count that wrote 25 off as lost (as Circa logs it: two lines per lot), with other moves around it. */
+    private static final String LOST_HISTORY = "{\"success\":true,\"data\":{\"allocations\":["
+            + moveAt("2026-12-18T02:00:00Z", "CHANGE_QUANTITY_DECREASE", "DECREASE", 2, "060425-290428", LOST, "WH-MISSING", "ADQ2") + ","
+            + moveAt("2026-12-18T02:00:00Z", "CHANGE_QUANTITY_INCREASE", "INCREASE", 2, "060425-290428", "General", "General", "ADQ2") + ","
+            + moveAt("2026-12-16T11:30:38.126097Z", "CHANGE_QUANTITY_INCREASE", "INCREASE", 20, "440626-270629", LOST, "WH-MISSING", "ADQ1") + ","
+            + moveAt("2026-12-16T11:30:38.126097Z", "CHANGE_QUANTITY_INCREASE", "INCREASE", 5, "060425-290428", LOST, "WH-MISSING", "ADQ1") + ","
+            + moveAt("2026-12-16T11:30:38.126097Z", "CHANGE_QUANTITY_DECREASE", "DECREASE", 20, "440626-270629", "General", "General", "ADQ1") + ","
+            + moveAt("2026-12-16T11:30:38.126097Z", "CHANGE_QUANTITY_DECREASE", "DECREASE", 5, "060425-290428", "General", "General", "ADQ1") + ","
+            + moveAt("2026-12-16T11:30:38.126097Z", "CHANGE_QUANTITY_DECREASE", "DECREASE", 3, "490726-150729", "General", "General", "ADQ1") + ","
+            + moveAt("2026-12-12T03:00:00Z", "SALE_ORDERED", "DECREASE", 10, "490726-150729", "General", "General", "DHC1") + ","
+            + moveAt("2026-12-10T11:07:20Z", "CHANGE_QUANTITY_INCREASE", "INCREASE", 1, "490726-150729", "General", "General", "ADQ0")
+            + "]}}";
+
+    @Test public void lostStockMovesAreOneWayOutOfTheStore() throws Exception {
+        CircaClient.History h = CircaClient.parseHistory(LOST_HISTORY, 2271);
+        assertEquals(9, h.moves.size());
+        // Found again: the lost-stock half is marked, the shelf half is the one that counts.
+        assertTrue(h.moves.get(0).missing);
+        assertFalse(h.moves.get(0).lost);
+        assertTrue(h.moves.get(1).lost);
+        assertEquals("Tìm lại từ thất lạc", CircaClient.moveTitle(h.moves.get(1)));
+        assertTrue(h.moves.get(2).missing);
+        assertTrue(h.moves.get(4).lost);
+        assertEquals("Chuyển sang thất lạc", CircaClient.moveTitle(h.moves.get(4)));
+        assertEquals("Chuyển sang thất lạc", CircaClient.moveTitle(h.moves.get(5)));
+        // Same document, another lot, nothing in the lost-stock location: a plain correction.
+        assertFalse(h.moves.get(6).lost);
+        assertEquals("Điều chỉnh giảm", CircaClient.moveTitle(h.moves.get(6)));
+        assertFalse(h.moves.get(8).lost);
+        assertEquals("Điều chỉnh tăng", CircaClient.moveTitle(h.moves.get(8)));
+        assertEquals("Bán hàng", CircaClient.moveTitle(h.moves.get(7)));
+
+        // 100 on the shelf now (the 23 still lost are not in the number).
+        h.onHandNow = 100;
+        long now = CircaClient.parseIso("2026-12-23T10:00:00Z");
+        CircaClient.HistoryView v = CircaClient.historyView(h, now, 30);
+        assertEquals(6, v.moves.size());
+        for (CircaClient.Move m : v.moves) assertFalse(m.missing);
+        assertEquals(3, v.in, 0);
+        assertEquals(38, v.out, 0);
+        assertEquals(0, v.internalNet, 0);
+        assertEquals(100, v.closing, 0);
+        assertEquals(135, v.opening, 0);
+        assertEquals(v.closing, v.opening + v.in - v.out + v.internalNet, 1e-9);
+    }
+
+    @Test public void aLostStockMoveNeedsItsOtherHalfToRenameAShelfMove() throws Exception {
+        // Same document and lot but the same direction, a move without a document, and a type
+        // that is not a correction: none of them is the other half.
+        CircaClient.History h = CircaClient.parseHistory("{\"success\":true,\"data\":{\"allocations\":["
+                + moveAt("2026-12-16T00:00:00Z", "CHANGE_QUANTITY_INCREASE", "INCREASE", 5, "L-010130", LOST, "WH-MISSING", "ADQ1") + ","
+                + moveAt("2026-12-16T00:00:00Z", "CHANGE_QUANTITY_INCREASE", "INCREASE", 5, "L-010130", "General", "General", "ADQ1") + ","
+                + moveAt("2026-12-16T00:00:00Z", "SALE_ORDERED", "DECREASE", 5, "L-010130", "General", "General", "ADQ1") + ","
+                + moveAt("2026-12-16T00:00:00Z", "CHANGE_QUANTITY_DECREASE", "DECREASE", 5, "M-010130", "General", "General", "ADQ1")
+                + "]}}", 2271);
+        assertTrue(h.moves.get(0).missing);
+        for (int i = 1; i < 4; i++) assertFalse("move " + i, h.moves.get(i).lost);
+        assertEquals("Điều chỉnh tăng", CircaClient.moveTitle(h.moves.get(1)));
+        assertEquals("Bán hàng", CircaClient.moveTitle(h.moves.get(2)));
+    }
+
     /**
      * A real answer of POST /v1/inventory/history saved to a file (not in the repo: it holds cost
      * prices and document codes). Run with -Dcirca.history=/path/response_body.json
@@ -211,7 +337,11 @@ public class StockHistoryTest {
         assertFalse(h.moves.isEmpty());
         h.onHandNow = onHand;
         double net = 0, internal = 0;
+        int counted = 0;
         for (CircaClient.Move m : h.moves) {
+            // Lost stock is not the store's: pass the on-hand quantity without it.
+            if (m.missing) continue;
+            counted++;
             net += m.signed();
             if (CircaClient.isInternal(m.type)) internal += m.signed();
             assertTrue("no lot date in " + m.lot, m.expiry != null);
@@ -222,7 +352,7 @@ public class StockHistoryTest {
         assertEquals(0, internal, 1e-6);
         CircaClient.HistoryView all = CircaClient.historyView(h, System.currentTimeMillis(), 36500);
         assertEquals(0, all.opening, 1e-6);
-        assertEquals(h.moves.size(), all.moves.size());
+        assertEquals(counted, all.moves.size());
         System.out.println("real history: " + h.moves.size() + " moves, in " + all.in + ", out " + all.out);
     }
 }

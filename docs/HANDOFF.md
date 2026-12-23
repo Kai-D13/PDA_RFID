@@ -7,6 +7,15 @@ Tài liệu bàn giao cho agent/dev tiếp nhận. Viết ngày 08/11/2026, ở 
 
 ## 0. TL;DR
 
+- **v1.6.1 + web 0.2.2 (23/12/2026; APK đã đăng lên trang tải và web đưa lên GitHub Pages cùng ngày; chưa
+  thử trên máy):** **Tồn POS
+  không tính hàng thất lạc.** Circa giữ hàng ở vị trí `WH-MISSING` ("Kho thất lạc") trong `on_hand_qty`;
+  app trừ ra, ghi riêng "thất lạc N", bỏ lô thất lạc khỏi "Theo lô" và bỏ các dòng ở kho thất lạc khỏi
+  lịch sử tồn kho. Chi tiết mục 2j, số liệu API ở `docs/API.md`.
+- **web 0.2.1 (16/12/2026, lên GitHub Pages 23/12/2026 cùng web 0.2.2, chưa thử trên iPhone):** sửa lỗi iPhone không quét
+  được (hình camera thành dải dọc hẹp, khung ngắm rộng hơn vùng đọc thật): thẻ `<video>` nhận đúng tỉ lệ
+  khung hình camera, mặc định quét 1x thay cho 2x. Chưa rõ nguyên nhân gốc bên Safari, nên phải thử lại
+  trên chính máy đó sau khi đưa lên (backlog A0i). Chi tiết ở `docs/WEB.md`, mục "web 0.2.1".
 - **v1.6.0 + web 0.2.0 (15/12/2026, chưa thử trên PDA / điện thoại):** (1) **Danh sách sản phẩm không dán
   tem RFID** (`web/data/no-rfid.json`, một file cho cả hai app, 55 SP): quét ra **KHÔNG DÁN TEM** dù Circa
   cấu hình tem gì; PDA tự tải lại mỗi 24 giờ từ GitHub Pages, bản web đọc khi mở trang. (2) **Cập nhật app
@@ -634,6 +643,49 @@ duyệt của PDA có tải và mở được APK không (CT48 có thể hỏi q
 `UpdateChecker` và nhánh mới trong `Resolver.resolve` cần `Context` nên không có unit test; logic thuần
 của chúng (`NoTagList`, `UpdateInfo`, `PublicFile.due`, `Resolver.applyNoTag`) thì có.
 
+### 2j. v1.6.1 (versionCode 11) + web 0.2.2 (23/12/2026): Tồn POS không tính hàng thất lạc
+
+Người dùng yêu cầu kiểm tra cách tính Tồn POS khi sản phẩm / SKU có hàng "missing", rồi chọn hướng sửa
+dưới đây.
+
+**Lỗi:** `on_hand_qty` cấp SKU của `stock/search` gồm cả hàng ở vị trí `WH-MISSING` ("Kho thất lạc"), app
+lấy nguyên số đó làm Tồn POS. Ví dụ BEVERLY ngày 23/12/2026: SP 879872 hiện "Tồn POS: 40 miếng" trong
+khi cả 40 đều đã thất lạc; SP 2271 hiện 125 viên, thật còn 100. Cả bốn kho đã đọc đều có SKU dính, có SKU
+chỉ còn hàng thất lạc (`docs/API.md`, mục "Điểm bất thường"; số liệu từng kho không ghi vào repo công khai).
+
+**Quy tắc mới (PDA `CircaClient`, web `circa.js`, hai bên giống nhau):**
+
+- `parseStock`: vị trí có `location_code` = `WH-MISSING` (`MISSING_LOCATION`, không phân biệt hoa thường)
+  được đánh dấu `Location.missing`; `SkuStock.onHand` và `Stock.onHand` = `on_hand_qty` trừ hàng thất lạc;
+  số thất lạc giữ ở `SkuStock.missing` / `Stock.missing`. Mọi chỗ dùng `Stock.onHand` (dòng Tồn POS, quy
+  đổi "= 3 hộp", dòng lịch sử quét, tồn cuối kỳ của lịch sử) tự theo số mới.
+- Dòng Tồn POS trên màn quét thêm "· thất lạc 25 viên" (`missingNote`); popup chi tiết thêm "· thất lạc
+  25 viên (không tính vào tồn)" và vẫn liệt kê vị trí "Kho thất lạc (WH-MISSING)" cùng các lô của nó để
+  truy được. Dòng "có thể bán" chỉ còn hiện khi khác Tồn POS mới (tức là khi có hàng ở Kho Inbound).
+- `lotRows` ("Theo lô") bỏ lô ở vị trí thất lạc.
+- `parseHistory`: dòng ở `location.code` = `WH-MISSING` được đánh dấu `Move.missing`; `historyView` bỏ các
+  dòng đó (không liệt kê, không tính nhập / xuất). Tồn đầu kỳ = tồn hiện tại (đã trừ thất lạc) − các dòng
+  còn lại, nên đẳng thức đầu kỳ + nhập − xuất = cuối kỳ vẫn đúng. Dòng điều chỉnh ở kệ
+  (`CHANGE_QUANTITY_*`) có dòng đối ứng ở kho thất lạc (cùng `ref_number`, SKU, `lot_date`, ngược chiều)
+  mang `Move.lost` và hiện "Chuyển sang thất lạc" / "Tìm lại từ thất lạc" (`moveTitle`). Các dòng
+  `CHANGE_QUANTITY_*` khác hiện "Điều chỉnh tăng" / "Điều chỉnh giảm".
+
+**Đã kiểm:** 86 test JUnit đạt (3 bài mới trong `StockHistoryTest`), 587 test web đạt (6 bài mới trong
+`circa.test.mjs`, `view.test.mjs`), build `dist/rfid-tem-check-1.6.1.apk` bằng `tools/build_win.sh` (ký khóa
+release). Code web đã sửa chạy trên phản hồi thật của Circa (BEVERLY, 23/12/2026): 879872 → "Tồn POS: 0
+miếng · thất lạc 40 miếng", lịch sử 30 ngày một dòng "Chuyển sang thất lạc −40", đầu kỳ 40, cuối kỳ 0;
+2271 → "100 viên · thất lạc 25 viên", Theo lô chỉ còn lô ở General; 1885 (không có hàng thất lạc) không đổi.
+
+**Đăng (23/12/2026):** người dùng xác nhận commit + push và đăng APK 1.6.1 có khóa Nextwaves cho lần
+này (hỏi riêng, theo mục 2i). `publish_apk.mjs publish --with-key`: đạt. Kiểm sau khi đăng, không đăng
+nhập: `version.json` trả 1.6.1 (11), `no-cache`; trang tải có 1.6.1 và trỏ đúng file APK; APK tải về trùng
+SHA-256 với bản build và với `version.json`. Mã QR trang tải không đổi. APK build sau khi kéo danh sách
+không dán tem rev 8.
+
+**Chưa kiểm:** code Java trên phản hồi thật (chỉ qua unit test dùng phản hồi dựng theo mẫu thật); hiển thị
+trên PDA và điện thoại; ca "tìm lại từ thất lạc" thật; SKU có số âm ở kho thất lạc; `systemStock` của
+Nextwaves có gồm hàng thất lạc không (Tồn NW không qua logic này); 29 kho chưa quét.
+
 ## 3. Vấn đề cốt lõi: QR không chứa product_id
 
 `1787548411337B731` = `1787548411337` (epoch ms lúc sinh mã, 13 chữ số) + `B7` (machineCode) +
@@ -991,10 +1043,18 @@ Chưa có test cho: `Resolver` (phụ thuộc `ScanCache`/`Settings` của Andro
 - A0f. Thử 1.6.0 trên PDA (mục 2i): TÌM ID `16731` → KHÔNG DÁN TEM màu tím, 3 bíp + rung, bộ đếm "Không
   dán" tăng; một SP ngoài danh sách vẫn như cũ; Cài đặt → mục danh sách (55 SP, tải lại được) và mục
   phiên bản; quét mã QR trang tải → tải APK → cài đè (ghi lại PDA có hỏi quyền gì không).
-- A0h. Tự đồng bộ danh sách từ sheet (mục 2i): người dùng thêm secret `NO_RFID_SHEET_URL`, rồi chạy tay
-  workflow "No-RFID list sync" một lần và xem bot commit + trang nhận danh sách mới. Trước khi có secret,
-  tác vụ chạy mỗi giờ nhưng chỉ cảnh báo. Chưa chạy thật trên GitHub lúc viết (script đã chạy trên máy
-  build với sheet thật: sheet có 56 SP, hơn file một SP).
+- A0j. Hàng thất lạc (mục 2j; APK 1.6.1 và web 0.2.2 đã đăng 23/12/2026): PDA đang chạy 1.6.0 có hiện "Có
+  bản mới 1.6.1" và cài đè được không; rồi thử ở kho BEVERLY: TÌM ID `879872` → "Tồn POS: 0 miếng · thất lạc 40 miếng", không có danh
+  sách Theo lô; TÌM ID `2271` → "100 viên · thất lạc 25 viên", popup chi tiết có vị trí Kho thất lạc, lịch
+  sử có dòng "Chuyển sang thất lạc" ngày 16/12. Số liệu là của ngày 23/12/2026, có thể đã đổi.
+- A0i. Thử web 0.2.1 trên iPhone đã báo lỗi ngày 16/12 (Safari, kho BEVERLY, tem `1797056869644B91`),
+  sau khi bản này lên GitHub Pages: Cài đặt hiện "web 0.2.1" trở lên; hình camera lấp đầy ô vuông, không còn dải
+  đen hai bên; quét ở 1x ra TEM GẬP · HỘP, SP 1885; bấm 2x rồi quét lại. Nếu hình vẫn là dải hẹp thì
+  Safari báo sai `videoWidth` / `videoHeight`, bản sửa chưa đủ (`docs/WEB.md`, mục "web 0.2.1").
+- ~~A0h. Tự đồng bộ danh sách từ sheet (mục 2i)~~ Xong 15/12/2026: người dùng thêm secret
+  `NO_RFID_SHEET_URL` và chạy tay workflow (run `49596230571`): mọi bước đạt, bot commit "rev 2, 56 SP
+  (thêm 1, bớt 0)", `pages.yml` được gọi và đạt, danh sách trên Pages lên rev 2 (có ID `15016`). Chưa
+  thấy: một vòng chạy theo lịch, và các nhánh dừng (sheet lỗi, thay đổi quá lớn) trên GitHub thật.
 - ~~A0g. Người dùng quyết nơi / cách đăng APK~~ Xong 15/12/2026: đăng APK có khóa (mục 2i, đoạn "ĐỌC
   TRƯỚC KHI ĐĂNG"). Mỗi bản sau vẫn phải hỏi lại trước khi đăng.
 - A2. Hỏi đội QR/backend: (a) in được `?p=<productId>` vào QR không; (b) giả định "cùng 13 số đầu +

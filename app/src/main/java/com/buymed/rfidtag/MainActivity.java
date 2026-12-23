@@ -648,7 +648,9 @@ public class MainActivity extends Activity {
             boolean bad = r.stock == null && !r.stockLoading;
             // A failed refresh keeps the last numbers of the same store; say they are not fresh.
             boolean stale = r.stock != null && !r.stockLoading && r.stockError != null;
-            stockMeta.setText("Tồn POS: " + stock
+            // Lost stock is not in the number; say it is there so a count against Circa still adds up.
+            String lost = CircaClient.missingNote(r.stock);
+            stockMeta.setText("Tồn POS: " + stock + (lost != null ? " · " + lost : "")
                     + (stale ? "  (chưa làm mới được, số lúc " + DateFmt.time(r.stock.fetchedAt) + ")" : ""));
             stockMeta.setTextColor(bad ? 0xFFB3261E : stale ? 0xFFB45309 : 0xFF1F2937);
             stockMeta.setVisibility(View.VISIBLE);

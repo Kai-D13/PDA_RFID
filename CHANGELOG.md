@@ -5,6 +5,16 @@ Mỗi bản một mục `## <versionName> (ngày)`. Các dòng `- ` của bản 
 đọc: ngắn, nói việc họ thấy trên máy. Chi tiết kỹ thuật ở `docs/HANDOFF.md`. Bản web có nhật ký
 riêng: `web/CHANGELOG.md`.
 
+## 1.6.1 (23/12/2026)
+
+- **Tồn POS không còn tính hàng thất lạc.** Trước đây hàng đã chuyển sang "Kho thất lạc" trên Circa vẫn
+  được cộng vào Tồn POS. Giờ Tồn POS là số thật còn trong kho, hàng thất lạc ghi riêng bên cạnh, ví dụ
+  "Tồn POS: 100 viên · thất lạc 25 viên".
+- Danh sách **Theo lô** không còn hiện lô đã thất lạc.
+- Lịch sử tồn kho: lần chuyển hàng sang thất lạc hiện thành một dòng xuất "Chuyển sang thất lạc" (trước là
+  hai dòng tiếng Anh, tính vào cả nhập lẫn xuất). Điều chỉnh sau kiểm kê hiện là "Điều chỉnh tăng" /
+  "Điều chỉnh giảm".
+
 ## 1.6.0 (15/12/2026)
 
 - Sản phẩm thuộc danh sách không dán tem RFID: quét ra **KHÔNG DÁN TEM** (thẻ màu tím, 3 tiếng bíp

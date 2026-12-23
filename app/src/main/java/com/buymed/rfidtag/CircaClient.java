@@ -217,6 +217,10 @@ public final class CircaClient {
         public String location;
         public String ref;
         public String doc;
+        /** The move is in the lost-stock location, which is not part of the store's stock. */
+        public boolean missing;
+        /** A shelf move whose other half is in the lost-stock location: stock written off as lost, or found again. */
+        public boolean lost;
 
         public double signed() { return sign * qty; }
     }
@@ -249,6 +253,8 @@ public final class CircaClient {
         public String code;
         public String name;
         public double onHand;
+        /** The lost-stock location ({@link #MISSING_LOCATION}): shown, but not counted as stock. */
+        public boolean missing;
         public final ArrayList<Lot> lots = new ArrayList<Lot>();
     }
 
@@ -256,15 +262,27 @@ public final class CircaClient {
         public String sku;
         /** Owner of the SKU ("CIRCA"); the history call needs it. */
         public String sellerCode;
+        /** What the store holds: Circa's on-hand quantity less the lost stock. */
         public double onHand;
+        /** Quantity in the lost-stock location. */
+        public double missing;
         public final ArrayList<Location> locations = new ArrayList<Location>();
     }
+
+    /**
+     * Location Circa moves stock to when a count does not find it ("Kho thất lạc"). Circa keeps
+     * that quantity in a SKU's on_hand_qty; the store does not have it, so it is taken out here.
+     */
+    static final String MISSING_LOCATION = "WH-MISSING";
 
     /** Stock of one product in one store, summed over its SKUs (one per seller). */
     public static final class Stock {
         public long productId = -1;
         public String baseUnit;
+        /** What the store holds: Circa's on-hand quantity less the lost stock. */
         public double onHand;
+        /** Quantity in the lost-stock location, over all SKUs. */
+        public double missing;
         public double available;
         public final ArrayList<SkuStock> skus = new ArrayList<SkuStock>();
         public long fetchedAt;
@@ -938,6 +956,8 @@ public final class CircaClient {
                 loc.code = str(it, "location_code");
                 loc.name = str(it, "location_name");
                 loc.onHand = it.optDouble("on_hand_qty", 0);
+                loc.missing = MISSING_LOCATION.equalsIgnoreCase(loc.code);
+                if (loc.missing) k.missing += loc.onHand;
                 JSONArray det = it.optJSONArray("details");
                 for (int m = 0; det != null && m < det.length(); m++) {
                     JSONObject l = det.getJSONObject(m);
@@ -952,7 +972,9 @@ public final class CircaClient {
                 }
                 k.locations.add(loc);
             }
+            k.onHand -= k.missing;
             s.onHand += k.onHand;
+            s.missing += k.missing;
             s.available += o.optDouble("available_qty", 0);
             s.skus.add(k);
         }
@@ -995,13 +1017,15 @@ public final class CircaClient {
 
     /**
      * The stock as a flat list, one row per lot in a location of a SKU, nearest expiry first
-     * (the one to pick first). Rows without stock are left out.
+     * (the one to pick first). Rows without stock are left out, and so is lost stock: nobody
+     * can pick it.
      */
     public static List<LotRow> lotRows(Stock s) {
         ArrayList<LotRow> out = new ArrayList<LotRow>();
         if (s == null) return out;
         for (SkuStock k : s.skus) {
             for (Location loc : k.locations) {
+                if (loc.missing) continue;
                 for (Lot lot : loc.lots) {
                     if (Math.abs(lot.onHand) < 1e-9) continue;
                     LotRow r = new LotRow();
@@ -1051,6 +1075,9 @@ public final class CircaClient {
         JSONObject data = new JSONObject(text).getJSONObject("data");
         History h = new History();
         JSONArray rows = data.optJSONArray("allocations");
+        // "ref|sku|lot|sign" of every move in the lost-stock location, to find its other half.
+        ArrayList<String> lostKeys = new ArrayList<String>();
+        ArrayList<String> keys = new ArrayList<String>();
         for (int i = 0; rows != null && i < rows.length(); i++) {
             JSONObject o = rows.optJSONObject(i);
             // Same guard as the stock: never mix in another product if the filter is ignored.
@@ -1064,21 +1091,37 @@ public final class CircaClient {
             String dir = str(o, "quantity_change_direction");
             m.sign = "INCREASE".equalsIgnoreCase(dir) ? 1 : "DECREASE".equalsIgnoreCase(dir) ? -1 : 0;
             m.qty = o.optDouble("base_quantity", 0);
-            String[] lot = splitLot(str(o, "lot_date"));
+            String lotDate = str(o, "lot_date");
+            String[] lot = splitLot(lotDate);
             m.lot = lot[0];
             m.expiry = lot[1];
             m.sku = str(o, "sku_code");
             JSONObject loc = o.optJSONObject("location");
             if (loc != null) {
                 m.location = str(loc, "name");
-                if (m.location == null) m.location = str(loc, "code");
+                String code = str(loc, "code");
+                if (m.location == null) m.location = code;
+                m.missing = MISSING_LOCATION.equalsIgnoreCase(code);
             }
             m.ref = str(o, "ref_number");
             JSONObject sd = o.optJSONObject("simple_location_detail");
             if (sd != null) m.doc = str(sd, "doc_code");
             h.moves.add(m);
+            // The other half of a move has the same document, SKU and lot, and the opposite direction.
+            String key = m.ref == null || m.sign == 0 ? null : m.ref + "|" + m.sku + "|" + lotDate + "|";
+            keys.add(key == null ? null : key + m.sign);
+            if (key != null && m.missing) lostKeys.add(key + (-m.sign));
+        }
+        for (int i = 0; i < h.moves.size(); i++) {
+            Move m = h.moves.get(i);
+            m.lost = !m.missing && isAdjustment(m.type) && keys.get(i) != null && lostKeys.contains(keys.get(i));
         }
         return h;
+    }
+
+    /** A quantity correction (document "ADQ..."): a stock count, or stock moved to / from the lost-stock location. */
+    static boolean isAdjustment(String type) {
+        return "CHANGE_QUANTITY_INCREASE".equals(type) || "CHANGE_QUANTITY_DECREASE".equals(type);
     }
 
     /**
@@ -1130,13 +1173,30 @@ public final class CircaClient {
         if ("COMPLETED_TRANSFER_IN".equals(type)) return "Rời khu nhận (chuyển kho)";
         if ("TRANSFER_LOCATION_IN".equals(type)) return "Chuyển vị trí (đến)";
         if ("TRANSFER_LOCATION_OUT".equals(type)) return "Chuyển vị trí (đi)";
+        if ("CHANGE_QUANTITY_INCREASE".equals(type)) return "Điều chỉnh tăng";
+        if ("CHANGE_QUANTITY_DECREASE".equals(type)) return "Điều chỉnh giảm";
         return type;
+    }
+
+    /** Name of a movement line: stock written off as lost, or found again, is said in so many words. */
+    public static String moveTitle(Move m) {
+        if (m.lost && m.sign < 0) return "Chuyển sang thất lạc";
+        if (m.lost && m.sign > 0) return "Tìm lại từ thất lạc";
+        return moveLabel(m.type);
+    }
+
+    /** "thất lạc 25 viên" when Circa holds lost stock of the product in this store, else null. */
+    public static String missingNote(Stock s) {
+        if (s == null || Math.abs(s.missing) < 1e-9) return null;
+        return "thất lạc " + qty(s.missing) + (s.baseUnit != null ? " " + s.baseUnit : "");
     }
 
     /**
      * The movements of the last {@code days} days before {@code now}, newest first, and the totals:
      * opening = stock now - everything that happened in the period; "in"/"out" count only moves
      * that cross the store's door, so opening + in - out (+ internalNet) = closing.
+     * Moves in the lost-stock location are left out: that stock is not the store's (the stock
+     * now does not count it either), so stock written off as lost is one "out" from the shelf.
      */
     public static HistoryView historyView(History h, long now, int days) {
         HistoryView v = new HistoryView();
@@ -1146,7 +1206,7 @@ public final class CircaClient {
         v.closing = h.onHandNow;
         double net = 0;
         for (Move m : h.moves) {
-            if (m.time < v.from || m.time > now) continue;
+            if (m.time < v.from || m.time > now || m.missing) continue;
             v.moves.add(m);
             net += m.signed();
             if (isInternal(m.type)) v.internalNet += m.signed();

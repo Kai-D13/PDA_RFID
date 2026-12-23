@@ -1275,3 +1275,132 @@ test("searchProducts: a 403 says the key cannot search by name; no retry as admi
   const net = await C.searchProducts(AUTH, "x", { fetch: fakeFetch(() => { throw new TypeError("x"); }), onLine: false });
   assert.equal(net.errorCode, "NO_NETWORK");
 });
+
+// ---- lost stock: location WH-MISSING ("Kho thất lạc"), which Circa keeps in on_hand_qty
+// (StockHistoryTest: lostStockIsNotCountedAsStock, lostStockMovesAreOneWayOutOfTheStore, ...)
+
+/** The shape of product 2271 in BEVERLY on 23/12/2026: 100 on the shelf, 25 lost. */
+const LOST_STOCK = '{"success":true,"data":{"list":['
+  + '{"sku":"CIRCA.STA-SCA-002","product_id":2271,"base_unit":"viên","on_hand_qty":125,"available_qty":100,'
+  + '"seller_code":"CIRCA","items":['
+  + '{"location_code":"WH-MISSING","location_name":"Kho thất lạc","on_hand_qty":25,"available_qty":25,"details":['
+  + '{"lot_date":"060425-290428","on_hand_qty":5,"doc_code":"PO1"},'
+  + '{"lot_date":"440626-270629","on_hand_qty":20,"doc_code":"PO2"}]},'
+  + '{"location_code":"General","location_name":"General","on_hand_qty":100,"available_qty":100,"details":['
+  + '{"lot_date":"490726-150729","on_hand_qty":100,"doc_code":"PO3"}]}]}'
+  + '],"total":1,"limit":50,"page":1}}';
+
+/** Product 879872 the same day: everything Circa has is lost. */
+const ONLY_LOST_STOCK = '{"success":true,"data":{"list":['
+  + '{"sku":"CIRCA.AKC62AXH","product_id":879872,"base_unit":"miếng","on_hand_qty":40,"available_qty":0,'
+  + '"seller_code":"CIRCA","items":['
+  + '{"location_code":"wh-missing","location_name":"Kho thất lạc","on_hand_qty":40,"available_qty":40,"details":['
+  + '{"lot_date":"BD09A-070728","on_hand_qty":40,"doc_code":"PO4"}]}]}'
+  + '],"total":1,"limit":50,"page":1}}';
+
+test("lostStockIsNotCountedAsStock", () => {
+  const s = C.parseStock(LOST_STOCK, 2271);
+  assert.equal(s.onHand, 100);
+  assert.equal(s.missing, 25);
+  assert.equal(s.available, 100);
+  assert.equal(s.skus[0].onHand, 100);
+  assert.equal(s.skus[0].missing, 25);
+  // The location is still there to be shown, marked.
+  assert.equal(s.skus[0].locations[0].missing, true);
+  assert.equal(s.skus[0].locations[0].onHand, 25);
+  assert.equal(s.skus[0].locations[1].missing, false);
+  assert.equal(C.stockLine(s, null, null), "100 viên");
+  assert.equal(C.missingNote(s), "thất lạc 25 viên");
+  // Nobody can pick a lost lot.
+  const rows = C.lotRows(s);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].lot, "490726");
+  assert.equal(rows[0].location, "General");
+
+  const only = C.parseStock(ONLY_LOST_STOCK, 879872);
+  assert.equal(only.onHand, 0);
+  assert.equal(only.missing, 40);
+  assert.equal(C.stockLine(only, null, null), "0 miếng");
+  assert.equal(C.missingNote(only), "thất lạc 40 miếng");
+  assert.equal(C.lotRows(only).length, 0);
+  // The history is still asked for: the SKU row is there.
+  assert.deepEqual(C.sellers(only), ["CIRCA"]);
+
+  const plain = C.parseStock(STOCK_4751, 4751);
+  assert.equal(plain.onHand, 34);
+  assert.equal(plain.missing, 0);
+  assert.equal(C.missingNote(plain), null);
+  assert.equal(C.missingNote(null), null);
+  // A stock object made before this field existed (the demo data).
+  assert.equal(C.missingNote({ onHand: 5, baseUnit: "viên" }), null);
+});
+
+function moveAt(at, type, dir, qty, lot, loc, code, ref) {
+  return '{"id":"x","product_id":2271,"base_quantity":' + qty + ',"lot_date":"' + lot + '",'
+    + '"type":"' + type + '","ref_number":"' + ref + '","location":{"name":"' + loc + '","code":"' + code + '"},'
+    + '"created_at":"' + at + '","sku_code":"CIRCA.STA-SCA-002",'
+    + '"quantity_change_direction":"' + dir + '"}';
+}
+
+const LOST = "Kho thất lạc";
+
+/** A count that wrote 25 off as lost (as Circa logs it: two lines per lot), with other moves around it. */
+const LOST_HISTORY = '{"success":true,"data":{"allocations":['
+  + moveAt("2026-12-18T02:00:00Z", "CHANGE_QUANTITY_DECREASE", "DECREASE", 2, "060425-290428", LOST, "WH-MISSING", "ADQ2") + ","
+  + moveAt("2026-12-18T02:00:00Z", "CHANGE_QUANTITY_INCREASE", "INCREASE", 2, "060425-290428", "General", "General", "ADQ2") + ","
+  + moveAt("2026-12-16T11:30:38.126097Z", "CHANGE_QUANTITY_INCREASE", "INCREASE", 20, "440626-270629", LOST, "WH-MISSING", "ADQ1") + ","
+  + moveAt("2026-12-16T11:30:38.126097Z", "CHANGE_QUANTITY_INCREASE", "INCREASE", 5, "060425-290428", LOST, "WH-MISSING", "ADQ1") + ","
+  + moveAt("2026-12-16T11:30:38.126097Z", "CHANGE_QUANTITY_DECREASE", "DECREASE", 20, "440626-270629", "General", "General", "ADQ1") + ","
+  + moveAt("2026-12-16T11:30:38.126097Z", "CHANGE_QUANTITY_DECREASE", "DECREASE", 5, "060425-290428", "General", "General", "ADQ1") + ","
+  + moveAt("2026-12-16T11:30:38.126097Z", "CHANGE_QUANTITY_DECREASE", "DECREASE", 3, "490726-150729", "General", "General", "ADQ1") + ","
+  + moveAt("2026-12-12T03:00:00Z", "SALE_ORDERED", "DECREASE", 10, "490726-150729", "General", "General", "DHC1") + ","
+  + moveAt("2026-12-10T11:07:20Z", "CHANGE_QUANTITY_INCREASE", "INCREASE", 1, "490726-150729", "General", "General", "ADQ0")
+  + "]}}";
+
+test("lostStockMovesAreOneWayOutOfTheStore", () => {
+  const h = C.parseHistory(LOST_HISTORY, 2271);
+  assert.equal(h.moves.length, 9);
+  // Found again: the lost-stock half is marked, the shelf half is the one that counts.
+  assert.equal(h.moves[0].missing, true);
+  assert.equal(h.moves[0].lost, false);
+  assert.equal(h.moves[1].lost, true);
+  assert.equal(C.moveTitle(h.moves[1]), "Tìm lại từ thất lạc");
+  assert.equal(h.moves[2].missing, true);
+  assert.equal(h.moves[4].lost, true);
+  assert.equal(C.moveTitle(h.moves[4]), "Chuyển sang thất lạc");
+  assert.equal(C.moveTitle(h.moves[5]), "Chuyển sang thất lạc");
+  // Same document, another lot, nothing in the lost-stock location: a plain correction.
+  assert.equal(h.moves[6].lost, false);
+  assert.equal(C.moveTitle(h.moves[6]), "Điều chỉnh giảm");
+  assert.equal(h.moves[8].lost, false);
+  assert.equal(C.moveTitle(h.moves[8]), "Điều chỉnh tăng");
+  assert.equal(C.moveTitle(h.moves[7]), "Bán hàng");
+
+  // 100 on the shelf now (the 23 still lost are not in the number).
+  h.onHandNow = 100;
+  const now = C.parseIso("2026-12-23T10:00:00Z");
+  const v = C.historyView(h, now, 30);
+  assert.equal(v.moves.length, 6);
+  for (const m of v.moves) assert.equal(m.missing, false);
+  assert.equal(v.in, 3);
+  assert.equal(v.out, 38);
+  assert.equal(v.internalNet, 0);
+  assert.equal(v.closing, 100);
+  assert.equal(v.opening, 135);
+  assert.ok(Math.abs(v.closing - (v.opening + v.in - v.out + v.internalNet)) < 1e-9);
+});
+
+test("aLostStockMoveNeedsItsOtherHalfToRenameAShelfMove", () => {
+  // Same document and lot but the same direction, a move without a document, and a type that is
+  // not a correction: none of them is the other half.
+  const h = C.parseHistory('{"success":true,"data":{"allocations":['
+    + moveAt("2026-12-16T00:00:00Z", "CHANGE_QUANTITY_INCREASE", "INCREASE", 5, "L-010130", LOST, "WH-MISSING", "ADQ1") + ","
+    + moveAt("2026-12-16T00:00:00Z", "CHANGE_QUANTITY_INCREASE", "INCREASE", 5, "L-010130", "General", "General", "ADQ1") + ","
+    + moveAt("2026-12-16T00:00:00Z", "SALE_ORDERED", "DECREASE", 5, "L-010130", "General", "General", "ADQ1") + ","
+    + moveAt("2026-12-16T00:00:00Z", "CHANGE_QUANTITY_DECREASE", "DECREASE", 5, "M-010130", "General", "General", "ADQ1")
+    + "]}}", 2271);
+  assert.equal(h.moves[0].missing, true);
+  for (let i = 1; i < 4; i++) assert.equal(h.moves[i].lost, false, "move " + i);
+  assert.equal(C.moveTitle(h.moves[1]), "Điều chỉnh tăng");
+  assert.equal(C.moveTitle(h.moves[2]), "Bán hàng");
+});

@@ -4,6 +4,24 @@ Mỗi thay đổi người dùng thấy được ghi vào đây, bản mới ở
 
 ## Đã phát hành
 
+### web 0.2.2: Tồn POS không tính hàng thất lạc (23/12/2026, lên GitHub Pages cùng ngày)
+
+- **Tồn POS không còn tính hàng thất lạc.** Trước đây hàng đã chuyển sang "Kho thất lạc" trên Circa vẫn
+  được cộng vào Tồn POS. Giờ Tồn POS là số thật còn trong kho, hàng thất lạc ghi riêng bên cạnh, ví dụ
+  "Tồn POS: 100 viên · thất lạc 25 viên".
+- Danh sách "Theo lô" không còn hiện lô đã thất lạc.
+- Lịch sử tồn kho: lần chuyển hàng sang thất lạc hiện thành một dòng xuất "Chuyển sang thất lạc" (trước là
+  hai dòng tiếng Anh, tính vào cả nhập lẫn xuất). Điều chỉnh sau kiểm kê hiện là "Điều chỉnh tăng" /
+  "Điều chỉnh giảm".
+
+### web 0.2.1: khung ngắm khớp vùng đọc trên iPhone (16/12/2026, lên GitHub Pages 23/12/2026 cùng web 0.2.2)
+
+- Sửa lỗi không quét được trên iPhone: hình camera hiện thành dải dọc hẹp giữa ô vuông, khung ngắm trắng
+  rộng hơn nhiều so với vùng máy thật sự đọc, nên mã nằm trong khung mà vẫn không ra kết quả. Giờ hình
+  camera luôn lấp đầy ô vuông và khung ngắm đúng bằng vùng đọc.
+- Mặc định quét ở 1x (trước là 2x trên máy cho phóng to). Nút 1x / 2x vẫn còn và nhớ lựa chọn; máy nào đã
+  bấm chọn 2x thì giữ 2x.
+
 ### web 0.2.0: sản phẩm không dán tem (15/12/2026, lên GitHub Pages cùng ngày)
 
 - Quét sản phẩm thuộc danh sách không dán tem RFID: hiện thẻ tím **KHÔNG DÁN TEM**, 3 tiếng bíp ngắn và

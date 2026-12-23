@@ -197,7 +197,7 @@ final class StockHistoryDialog {
             CircaClient.Move m = moves.get(position);
             boolean internal = CircaClient.isInternal(m.type);
             ((TextView) v.findViewById(R.id.mv_title)).setText(DateFmt.shortDateTime(m.time) + "  "
-                    + CircaClient.moveLabel(m.type) + (internal ? " · nội bộ" : ""));
+                    + CircaClient.moveTitle(m) + (internal ? " · nội bộ" : ""));
 
             StringBuilder lot = new StringBuilder();
             if (m.lot != null) lot.append("Lô ").append(m.lot);

@@ -97,6 +97,10 @@ trình duyệt gọi thẳng (đã kiểm preflight thật 05/12/2026, và đã 
   dùng chung; ai có link đều sửa được cấu hình tem.
 - Mã đã tra trong phiên được nhớ (500 mã), quét lại không gọi tra mã lần nữa. Tồn kho nhớ 60 giây, lần
   in (Parent QR) nhớ cả phiên. Đổi kho, đổi khóa hay xóa cài đặt thì xóa hết bộ nhớ tạm.
+- **Tồn POS không tính hàng thất lạc (web 0.2.2, giống PDA 1.6.1):** hàng ở vị trí `WH-MISSING` ("Kho
+  thất lạc") bị trừ khỏi Tồn POS và ghi riêng "· thất lạc N"; "Theo lô" không hiện lô thất lạc; lịch sử tồn
+  kho bỏ các dòng ở kho thất lạc, dòng xuất khỏi kệ ghi "Chuyển sang thất lạc". Quy tắc và lý do ở
+  `docs/HANDOFF.md` mục 2j.
 - Các lần quét xử lý lần lượt theo thứ tự. Mạng chậm mà đã quét mã mới thì kết quả của mã cũ chỉ vào
   lịch sử, không chiếm thẻ kết quả và không kêu: thẻ luôn là của mã quét sau cùng. Kết quả không còn trên
   màn hình thì không gọi thêm tồn kho.
@@ -106,8 +110,13 @@ trình duyệt gọi thẳng (đã kiểm preflight thật 05/12/2026, và đã 
 - Camera: mở trang là tự bật; rời trang thì tắt, quay lại thì tự bật lại (lỗi thì hiện nút BẬT CAMERA).
   Xin hình 1920×1080, chỉ đọc vùng vuông giữa (60% cạnh ngắn, tối đa 1600 px), đúng bằng khung ngắm; khung
   camera trên màn hình là hình vuông nên khung ngắm khớp vùng đọc. Chỉ đọc mã QR, chế độ đọc kỹ.
-- Máy báo phóng to được từ 2x trở lên thì mặc định phóng 2x, có nút 1x / 2x trên khung camera, nhớ lựa
-  chọn. **Mặc định 2x chưa đo trên máy thật** (lần thử đạt ngày 05/12 là ở 1x).
+  **Từ web 0.2.1 thẻ `<video>` được đặt đúng tỉ lệ của khung hình camera** (`view.js videoBox`, `dom.js`
+  gán lại ở các sự kiện `loadedmetadata` / `resize`), căn giữa và để ô vuông cắt bớt: không còn dựa vào
+  `object-fit: cover`. Lý do: ngày 16/12/2026 trên iPhone hình hiện nguyên khung thành dải dọc hẹp, khung
+  ngắm (60% ô vuông) rộng gấp khoảng 1,8 lần vùng đọc thật, mã nằm lệch tâm trong khung thì không đọc được.
+- Máy báo phóng to được từ 2x trở lên thì có nút 1x / 2x trên khung camera, nhớ lựa chọn. **Mặc định 1x từ
+  web 0.2.1** (trước là 2x): lần thử đạt trên máy thật ngày 05/12 là ở 1x, còn lỗi ngày 16/12 xảy ra khi
+  đang ở 2x mặc định. Camera đang ở đúng mức cần thì không gọi `applyConstraints` nữa.
 - Dòng nhắc "Giữ máy cách tem khoảng 20 cm" luôn hiện trên khung camera (lý do ở mục kiểm).
 - Chống đọc lặp tính theo lần **nhìn thấy** cuối: mã nằm yên trong khung chỉ báo một lần; rời khung
   2 giây rồi quay lại mới báo lần nữa.
@@ -132,6 +141,31 @@ node tools/web_serve.mjs 8080       # http://localhost:8080/  (thêm ?demo=1 đ�
 Push lên `main` có thay đổi trong `web/` thì `pages.yml` chạy test, quét khóa rồi đưa lên Pages; pull
 request đụng `web/` chỉ chạy test và quét khóa. Cần bật một lần: repo Settings → Pages → Source: **GitHub
 Actions**. Thay đổi chỉ đụng `web/` không build lại APK. `.gitattributes` giữ LF cho `web/` (test có kiểm).
+
+## Đã kiểm và chưa kiểm: web 0.2.2 (23/12/2026)
+
+- 587 test đạt (6 bài mới về hàng thất lạc trong `circa.test.mjs` và `view.test.mjs`, cùng ca với
+  `StockHistoryTest` bên PDA).
+- `circa.js` và `view.js` đã sửa chạy trên phản hồi thật của Circa (kho BEVERLY): SP 879872 → "Tồn POS: 0
+  miếng · thất lạc 40 miếng"; SP 2271 → "Tồn POS: 100 viên · thất lạc 25 viên", lịch sử có "Chuyển sang
+  thất lạc −20" và "−5"; SP 1885 (không có hàng thất lạc) không đổi.
+- Đưa lên GitHub Pages ngày 23/12/2026 cùng web 0.2.1 (hai bản chung một lần push).
+- **Chưa kiểm:** trên trình duyệt / điện thoại thật (chưa mở trang xem giao diện).
+
+## Đã kiểm và chưa kiểm: web 0.2.1 (16/12/2026)
+
+- **Báo lỗi từ máy thật:** iPhone, Safari, kho BEVERLY, tem `1797056869644B91`: không ra kết quả. Ảnh chụp
+  màn hình cho thấy hình camera là dải dọc hẹp giữa ô vuông (hai bên đen), nút 2x đang bật, mã QR nằm
+  trong khung ngắm nhưng lệch về góc trái trên.
+- **Loại trừ:** phần đọc mã (`scanner.js`, zxing-wasm) không đổi giữa 0.1.0 và 0.2.0; file trên Pages trùng
+  repo. Trang thật 0.2.0 trên Edge chạy ẩn với camera giả chiếu đúng mã đó, kho BEVERLY: ra TEM GẬP · HỘP,
+  SP 1885, không lỗi console. Vậy luồng quét của 0.2.0 không hỏng.
+- **Tái hiện triệu chứng:** ép `object-fit: contain` trên bản 0.2.0 thì hình co lại thành dải, khung ngắm
+  trùm ra ngoài vùng có hình (giống ảnh của người dùng); cùng điều kiện đó bản 0.2.1 vẫn lấp đầy ô vuông.
+- 581 test đạt, có test mới kiểm khung ngắm trùng vùng `cropRect` với các cỡ hình ngang, dọc và vuông.
+- **Chưa kiểm được:** trên chính iPhone đó. Chưa rõ vì sao Safari vẽ nguyên khung hình (nghi liên quan tới
+  lệnh phóng 2x), và chưa rõ Safari có báo đúng `videoWidth` / `videoHeight` trong trạng thái đó không; nếu
+  báo sai thì bản sửa này chưa đủ. Camera giả của Edge không cho hình dọc thật (ra 1080×1080).
 
 ## Đã kiểm và chưa kiểm: web 0.2.0 (15/12/2026)
 

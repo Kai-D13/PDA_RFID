@@ -262,6 +262,8 @@ final class ScanDetailDialog {
         if (s.storeName != null && !s.storeName.isEmpty()) sub.append(s.storeName).append(" · ");
         sub.append("cập nhật ").append(DateFmt.time(s.fetchedAt));
         if (Math.abs(s.available - s.onHand) > 1e-9) sub.append(" · có thể bán ").append(CircaClient.qty(s.available));
+        String lost = CircaClient.missingNote(s);
+        if (lost != null) sub.append(" · ").append(lost).append(" (không tính vào tồn)");
         if (r.stockLoading) sub.append(" · đang làm mới…");
         if (r.stockError != null) sub.append("\nLàm mới lỗi: ").append(r.stockError);
         stockSub.setText(sub);

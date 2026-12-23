@@ -11,8 +11,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-VERSION_NAME="1.6.0"
-VERSION_CODE=10
+VERSION_NAME="1.6.1"
+VERSION_CODE=11
 MIN_SDK=21
 TARGET_SDK=34
 PACKAGE="com.buymed.rfidtag"
